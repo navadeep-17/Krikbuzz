@@ -1,0 +1,1085 @@
+@media (min-width: 1500px) {
+  .header-inner,
+  .page {
+    max-width: 1500px;
+  }
+  .dashboard {
+    grid-template-columns: minmax(0, 1fr) 350px;
+  }
+  .below-score {
+    grid-template-columns: minmax(0, 1fr) 270px;
+  }
+  .chat-scroll {
+    height: 300px;
+  }
+}
+@media (max-width: 1200px) {
+  .header-inner,
+  .page {
+    padding-left: 30px;
+    padding-right: 30px;
+  }
+  .header-inner {
+    gap: 45px;
+  }
+  .dashboard {
+    grid-template-columns: minmax(0, 1fr) 290px;
+    gap: 18px;
+  }
+  .below-score {
+    grid-template-columns: minmax(0, 1fr) 220px;
+    gap: 16px;
+  }
+  .score-series {
+    font-size: 8px;
+  }
+  .score-topline,
+  .score-metrics {
+    padding-left: 21px;
+    padding-right: 21px;
+  }
+  .teams {
+    padding-left: 21px;
+    padding-right: 21px;
+  }
+  .team-name {
+    font-size: 16px;
+  }
+  .opponent {
+    padding-left: 20px;
+  }
+  .score-metrics {
+    gap: 20px;
+  }
+  .score-metrics > div:first-child {
+    padding-right: 20px;
+  }
+  .players-live {
+    padding: 13px 20px;
+  }
+  .batters-live {
+    gap: 10px;
+  }
+  .bowler-live {
+    display: none;
+  }
+  .tabs {
+    gap: 19px;
+  }
+  .tabs > button {
+    font-size: 10px;
+  }
+  .feed-title h2 {
+    font-size: 12px;
+  }
+  .feed-entry {
+    gap: 8px;
+  }
+  .delivery-time {
+    width: 26px;
+  }
+  .feed-entry > .ball-chip {
+    width: 27px;
+    height: 27px;
+    font-size: 10px;
+  }
+  .delivery-head > strong {
+    font-size: 10px;
+  }
+  .new-label {
+    font-size: 5px;
+  }
+  .delivery-copy p {
+    font-size: 9px;
+  }
+  .prediction {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+  .prediction .card-title h3 {
+    font-size: 10px;
+  }
+  .prediction-lock {
+    margin-left: -14px;
+    margin-right: -14px;
+  }
+  .prediction h2 {
+    font-size: 21px;
+  }
+  .over-summary {
+    gap: 8px;
+    padding: 10px 8px;
+  }
+  .over-balls .ball-chip.small {
+    width: 20px;
+    height: 20px;
+    font-size: 8px;
+  }
+  .over-balls {
+    gap: 3px;
+  }
+  .over-summary-score {
+    display: none;
+  }
+  .connection {
+    font-size: 9px;
+  }
+  .mini-leaderboard {
+    padding: 14px;
+  }
+  .mini-leaderboard .card-title h3 {
+    font-size: 9px;
+  }
+  .strip-detail {
+    font-size: 10px;
+  }
+  .chat-heading,
+  .ask {
+    padding-left: 17px;
+    padding-right: 17px;
+  }
+  .ask h2 {
+    font-size: 20px;
+  }
+  .chat-subtitle {
+    font-size: 8px;
+  }
+  .fair-play {
+    padding: 0 5px;
+  }
+}
+@media (max-width: 1020px) {
+  .dashboard {
+    grid-template-columns: minmax(0, 1fr) 275px;
+    gap: 17px;
+  }
+  .below-score {
+    grid-template-columns: 1fr;
+  }
+  .insights-column {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    align-items: start;
+  }
+  .prediction {
+    grid-row: span 2;
+  }
+  .fair-play {
+    align-self: start;
+  }
+  .feed-column {
+    grid-row: 2;
+  }
+  .tabs {
+    gap: 35px;
+  }
+  .tabs > button {
+    font-size: 12px;
+  }
+  .feed-title h2 {
+    font-size: 15px;
+  }
+  .feed-entry {
+    gap: 13px;
+  }
+  .delivery-copy p {
+    font-size: 11px;
+  }
+  .delivery-head > strong {
+    font-size: 12px;
+  }
+  .delivery-time > strong {
+    font-size: 12px;
+  }
+  .delivery-score {
+    font-size: 10px;
+  }
+  .feed-entry > .ball-chip {
+    width: 32px;
+    height: 32px;
+    font-size: 12px;
+  }
+  .feed-entries {
+    max-height: 450px;
+  }
+  .teams {
+    grid-template-columns: 1fr 25px 1fr;
+  }
+  .big-score {
+    font-size: 49px;
+  }
+  .big-score > span {
+    font-size: 39px;
+  }
+  .big-score > small {
+    font-size: 12px;
+  }
+  .opponent {
+    padding-left: 15px;
+  }
+  .opponent .team-name {
+    font-size: 14px;
+  }
+  .score-series {
+    font-size: 7px;
+  }
+  .score-series > span {
+    margin: 0 3px;
+  }
+  .innings-label {
+    font-size: 6px;
+  }
+  .score-topline {
+    padding-top: 18px;
+  }
+  .teams {
+    padding-top: 21px;
+    padding-bottom: 23px;
+  }
+  .batting-label {
+    display: none;
+  }
+  .score-metrics {
+    gap: 17px;
+  }
+  .score-metrics > div:first-child {
+    padding-right: 17px;
+  }
+  .score-metrics > div > span {
+    font-size: 6px;
+  }
+  .ball-chip.small {
+    height: 20px;
+    width: 20px;
+    font-size: 8px;
+  }
+  .score-metrics .recent-balls {
+    margin-left: auto;
+  }
+  .recent-balls > div {
+    gap: 3px;
+  }
+  .score-metrics strong {
+    font-size: 14px;
+  }
+  .opponent-status {
+    font-size: 18px;
+    margin-top: 15px;
+  }
+  .opponent > .muted-light {
+    font-size: 8px;
+  }
+  .connection > .muted,
+  .connection-divider {
+    display: none;
+  }
+  .page-heading {
+    padding-top: 29px;
+  }
+  .header-inner {
+    gap: 35px;
+  }
+  .header-inner nav {
+    gap: 23px;
+  }
+  .header-inner nav button {
+    font-size: 12px;
+  }
+  .header-actions {
+    gap: 14px;
+  }
+  .notification-button {
+    padding-right: 15px;
+  }
+  .strip-detail {
+    display: none;
+  }
+  .demo-label {
+    font-size: 9px;
+  }
+  .below-score .prediction h2 {
+    font-size: 23px;
+  }
+  .prediction .card-title h3 {
+    font-size: 11px;
+  }
+  .mini-leaderboard .card-title h3 {
+    font-size: 10px;
+  }
+  .score-series {
+    max-width: 200px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+@media (max-width: 800px) {
+  .header-inner,
+  .page {
+    padding-left: 22px;
+    padding-right: 22px;
+  }
+  .header-inner {
+    gap: 24px;
+  }
+  .brand {
+    font-size: 25px;
+  }
+  .brand-live {
+    font-size: 8px;
+    padding: 3px 4px;
+    margin-left: 6px;
+  }
+  .brand-mark {
+    font-size: 32px;
+    height: 31px;
+    width: 28px;
+  }
+  .header-inner nav {
+    gap: 18px;
+  }
+  .header-inner nav button {
+    font-size: 10px;
+  }
+  .header-actions {
+    gap: 10px;
+  }
+  .notification-button {
+    display: none;
+  }
+  .header-inner nav button:nth-child(3) {
+    display: none;
+  }
+  .dashboard {
+    grid-template-columns: 1fr;
+  }
+  .score-topline,
+  .score-metrics {
+    padding-left: 25px;
+    padding-right: 25px;
+  }
+  .teams {
+    padding-left: 25px;
+    padding-right: 25px;
+    grid-template-columns: 1fr 60px 1fr;
+  }
+  .team-name {
+    font-size: 20px;
+  }
+  .flag {
+    width: 37px;
+    height: 37px;
+  }
+  .opponent {
+    padding-left: 35px;
+  }
+  .opponent .team-name {
+    font-size: 20px;
+  }
+  .big-score {
+    font-size: 60px;
+  }
+  .big-score > span {
+    font-size: 48px;
+  }
+  .big-score > small {
+    font-size: 16px;
+  }
+  .score-series {
+    font-size: 9px;
+    max-width: none;
+  }
+  .innings-label {
+    font-size: 8px;
+  }
+  .batting-label {
+    display: inline-block;
+  }
+  .score-metrics > div > span {
+    font-size: 8px;
+  }
+  .score-metrics strong {
+    font-size: 17px;
+  }
+  .ball-chip.small {
+    width: 24px;
+    height: 24px;
+    font-size: 10px;
+  }
+  .score-metrics {
+    gap: 28px;
+  }
+  .score-metrics > div:first-child {
+    padding-right: 28px;
+  }
+  .recent-balls > div {
+    gap: 6px;
+  }
+  .players-live {
+    padding: 15px 25px;
+    font-size: 10px;
+  }
+  .bowler-live {
+    display: flex;
+  }
+  .opponent-status {
+    font-size: 22px;
+    margin: 17px 0 13px;
+  }
+  .opponent > .muted-light {
+    font-size: 10px;
+  }
+  .below-score {
+    grid-template-columns: minmax(0, 1fr) 245px;
+    gap: 20px;
+  }
+  .insights-column {
+    display: flex;
+  }
+  .feed-column {
+    grid-row: 1;
+  }
+  .tabs {
+    gap: 24px;
+  }
+  .tabs > button {
+    font-size: 10px;
+  }
+  .feed-title h2 {
+    font-size: 13px;
+  }
+  .delivery-copy p {
+    font-size: 10px;
+  }
+  .delivery-head > strong {
+    font-size: 11px;
+  }
+  .feed-entry {
+    gap: 10px;
+  }
+  .side-column {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 20px;
+    margin-top: 6px;
+    align-items: start;
+  }
+  .chat-scroll {
+    height: 290px;
+  }
+  .chat-empty h3 {
+    font-size: 11px;
+  }
+  .chat-empty p {
+    font-size: 8px;
+  }
+  .demo-note {
+    grid-column: 2;
+  }
+  .ask {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .chat {
+    grid-row: span 2;
+  }
+  .chat-subtitle {
+    font-size: 9px;
+  }
+  .chat-signin {
+    font-size: 7px;
+  }
+  h1 {
+    font-size: 30px;
+  }
+  .page-heading {
+    align-items: center;
+  }
+  .connection {
+    font-size: 9px;
+  }
+  .footer-right {
+    display: none;
+  }
+}
+@media (max-width: 620px) {
+  .site-header {
+    height: 70px;
+  }
+  .header-inner {
+    padding: 0 18px;
+    gap: 12px;
+  }
+  .header-inner nav {
+    display: none;
+  }
+  .header-actions {
+    gap: 12px;
+  }
+  .notification-button {
+    display: flex;
+    border: 0;
+    padding: 5px;
+  }
+  .brand {
+    font-size: 26px;
+  }
+  .page {
+    padding: 17px 16px 0;
+  }
+  .match-strip {
+    padding: 0 12px;
+    gap: 13px;
+    min-height: 45px;
+  }
+  .strip-label {
+    font-size: 7px;
+    letter-spacing: 0.6px;
+    padding-right: 12px;
+    gap: 5px;
+  }
+  .strip-match {
+    gap: 9px;
+  }
+  .strip-match strong {
+    font-size: 10px;
+  }
+  .strip-match > span {
+    font-size: 12px;
+  }
+  .strip-match .muted {
+    font-size: 9px;
+  }
+  .strip-match .mini-live {
+    font-size: 6px;
+    padding: 3px 5px;
+    margin-left: 0;
+  }
+  .demo-label {
+    font-size: 0;
+    gap: 0;
+  }
+  .demo-label svg {
+    width: 13px;
+    height: 13px;
+  }
+  .strip-arrow {
+    display: none;
+  }
+  .page-heading {
+    padding: 27px 1px 22px;
+    position: relative;
+    display: block;
+  }
+  .eyebrow {
+    font-size: 8px;
+    letter-spacing: 1.6px;
+    margin-bottom: 8px;
+  }
+  h1 {
+    font-size: 28px;
+    letter-spacing: -1px;
+  }
+  .page-heading p {
+    font-size: 11px;
+    margin-top: 7px;
+  }
+  .connection {
+    font-size: 8px;
+    margin-top: 17px;
+  }
+  .connection > .muted,
+  .connection-divider {
+    display: block;
+    font-size: 8px;
+  }
+  .connection-dot {
+    width: 5px;
+    height: 5px;
+  }
+  .dashboard {
+    gap: 20px;
+  }
+  .score-topline {
+    padding: 17px 17px 0;
+  }
+  .score-series {
+    font-size: 7px;
+    max-width: 190px;
+  }
+  .score-topline > div {
+    gap: 7px;
+  }
+  .pill-live {
+    font-size: 6px;
+    padding: 4px 6px;
+  }
+  .innings-label {
+    font-size: 6px;
+    letter-spacing: 0.8px;
+  }
+  .teams {
+    padding: 23px 18px 22px;
+    grid-template-columns: 1fr 28px 1fr;
+  }
+  .team-name {
+    font-size: 16px;
+    gap: 7px;
+  }
+  .flag {
+    height: 29px;
+    width: 29px;
+    font-size: 21px;
+  }
+  .batting-label {
+    display: none;
+  }
+  .opponent {
+    padding-left: 17px;
+  }
+  .opponent .team-name {
+    font-size: 16px;
+  }
+  .big-score {
+    font-size: 48px;
+    letter-spacing: -2px;
+    margin-top: 9px;
+  }
+  .big-score > span {
+    font-size: 35px;
+  }
+  .big-score > small {
+    font-size: 11px;
+    margin-left: 7px;
+  }
+  .score-context {
+    font-size: 8px;
+    max-width: 165px;
+  }
+  .opponent-status {
+    font-size: 18px;
+    margin: 15px 0 11px;
+  }
+  .opponent > .muted-light {
+    font-size: 7px;
+  }
+  .score-metrics {
+    padding: 15px 18px;
+    gap: 18px;
+    flex-wrap: wrap;
+  }
+  .score-metrics > div:first-child {
+    padding-right: 18px;
+  }
+  .score-metrics > div > span {
+    font-size: 6px;
+  }
+  .score-metrics strong {
+    font-size: 15px;
+  }
+  .score-metrics .recent-balls {
+    margin-left: auto;
+  }
+  .recent-balls > div {
+    gap: 3px;
+  }
+  .ball-chip.small {
+    width: 20px;
+    height: 20px;
+    font-size: 8px;
+  }
+  .players-live {
+    padding: 13px 17px;
+    font-size: 8px;
+  }
+  .batters-live {
+    gap: 14px;
+  }
+  .batters-live small {
+    font-size: 7px;
+  }
+  .bowler-live {
+    display: none;
+  }
+  .below-score {
+    grid-template-columns: 1fr;
+    margin-top: 21px;
+    gap: 24px;
+  }
+  .insights-column {
+    grid-row: 1;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+  .prediction {
+    padding: 15px 13px 0;
+    grid-row: span 2;
+  }
+  .prediction .card-title {
+    gap: 5px;
+  }
+  .prediction .card-title h3 {
+    font-size: 9px;
+    line-height: 1.4;
+  }
+  .prediction .icon-tile {
+    height: 24px;
+    width: 24px;
+    flex-shrink: 0;
+  }
+  .prediction-kicker {
+    font-size: 6px;
+    letter-spacing: 0.8px;
+    margin-top: 17px;
+  }
+  .below-score .prediction h2 {
+    font-size: 20px;
+    letter-spacing: -0.6px;
+    margin-top: 8px;
+  }
+  .prediction > p {
+    font-size: 8px;
+    margin-top: 4px;
+  }
+  .bucket-options {
+    gap: 4px;
+    margin-top: 16px;
+    margin-bottom: 9px;
+  }
+  .bucket-options > button {
+    font-size: 13px;
+    padding: 9px 0;
+    border-radius: 5px;
+  }
+  .bucket-options > button > span {
+    font-size: 7px;
+  }
+  .prediction-submit {
+    font-size: 9px;
+    padding: 10px 3px;
+    gap: 5px;
+  }
+  .prediction-submit svg {
+    width: 12px;
+  }
+  .prediction-rules {
+    font-size: 7px;
+    gap: 8px;
+    margin: 12px 0;
+  }
+  .prediction-rules > svg {
+    display: none;
+  }
+  .prediction-lock {
+    font-size: 6px;
+    margin: 0 -13px;
+    padding: 9px 3px;
+    gap: 3px;
+  }
+  .prediction-lock svg {
+    width: 10px;
+  }
+  .mini-leaderboard {
+    padding: 14px 12px;
+  }
+  .mini-leaderboard .card-title {
+    gap: 6px;
+  }
+  .mini-leaderboard .card-title h3 {
+    font-size: 9px;
+    line-height: 1.5;
+    max-width: 80px;
+  }
+  .mini-leaderboard .card-title > svg {
+    width: 13px;
+  }
+  .mini-leaderboard .icon-tile {
+    height: 24px;
+    width: 24px;
+    flex-shrink: 0;
+  }
+  .compact-empty p {
+    font-size: 9px;
+    line-height: 1.6;
+  }
+  .compact-empty span {
+    font-size: 7px;
+    line-height: 1.8;
+    display: block;
+  }
+  .mini-rank {
+    font-size: 8px;
+    gap: 5px;
+  }
+  .mini-rank strong {
+    font-size: 9px;
+  }
+  .rank {
+    width: 19px;
+    height: 19px;
+    font-size: 8px;
+  }
+  .text-link {
+    font-size: 8px;
+  }
+  .fair-play {
+    font-size: 7px;
+    padding: 0 7px;
+    gap: 6px;
+    line-height: 1.8;
+  }
+  .fair-play svg {
+    width: 14px;
+  }
+  .feed-column {
+    grid-row: 2;
+  }
+  .tabs {
+    gap: 32px;
+    margin-bottom: 21px;
+  }
+  .tabs > button {
+    font-size: 12px;
+    padding-bottom: 12px;
+  }
+  .feed-title h2 {
+    font-size: 15px;
+  }
+  .filter-control select {
+    font-size: 10px;
+  }
+  .over-summary {
+    padding: 12px;
+    gap: 17px;
+  }
+  .over-summary-label {
+    font-size: 7px;
+  }
+  .over-summary strong {
+    font-size: 11px;
+  }
+  .over-balls {
+    gap: 5px;
+  }
+  .over-balls .ball-chip.small {
+    width: 23px;
+    height: 23px;
+    font-size: 9px;
+  }
+  .over-summary-score {
+    display: block;
+    font-size: 9px;
+  }
+  .feed-entry {
+    gap: 13px;
+    padding: 21px 0;
+  }
+  .feed-entry > .ball-chip {
+    width: 32px;
+    height: 32px;
+    font-size: 11px;
+  }
+  .delivery-time {
+    width: 28px;
+  }
+  .delivery-time > strong {
+    font-size: 12px;
+  }
+  .delivery-time > span {
+    font-size: 6px;
+  }
+  .delivery-head > strong {
+    font-size: 12px;
+  }
+  .delivery-copy p {
+    font-size: 11px;
+    line-height: 1.8;
+  }
+  .delivery-score {
+    font-size: 10px;
+  }
+  .commentary-source {
+    font-size: 8px;
+  }
+  .new-label {
+    font-size: 6px;
+  }
+  .feed-entries {
+    max-height: 510px;
+  }
+  .feed-footnote {
+    font-size: 8px;
+  }
+  .side-column {
+    grid-template-columns: 1fr;
+    gap: 19px;
+    margin-top: 0;
+  }
+  .chat {
+    grid-row: auto;
+  }
+  .ask {
+    grid-column: auto;
+    grid-row: auto;
+  }
+  .demo-note {
+    grid-column: auto;
+    padding: 0 15px;
+  }
+  .chat-heading {
+    padding: 20px 20px 0;
+  }
+  .chat-heading h2 {
+    font-size: 18px;
+  }
+  .chat-live {
+    font-size: 8px;
+  }
+  .chat-subtitle {
+    font-size: 10px;
+    margin: 10px 20px 0;
+  }
+  .chat-scroll {
+    height: 290px;
+    padding: 7px 20px 14px;
+  }
+  .chat-empty h3 {
+    font-size: 13px;
+  }
+  .chat-empty p {
+    font-size: 10px;
+  }
+  .welcome-chip {
+    font-size: 8px;
+  }
+  .chat-form {
+    padding: 7px 8px 7px 12px;
+  }
+  .chat-form input {
+    font-size: 11px;
+  }
+  .send-button {
+    height: 32px;
+    width: 32px;
+  }
+  .chat-bottom {
+    font-size: 8px;
+  }
+  .chat-signin {
+    font-size: 9px;
+  }
+  .chat-avatar {
+    height: 29px;
+    width: 29px;
+    font-size: 10px;
+  }
+  .chat-message-top strong {
+    font-size: 10px;
+  }
+  .chat-message-top time {
+    font-size: 8px;
+  }
+  .chat-message p {
+    font-size: 11px;
+  }
+  .ask {
+    padding: 21px;
+  }
+  .ask .card-title h3 {
+    font-size: 14px;
+  }
+  .ask h2 {
+    font-size: 24px;
+    margin-top: 18px;
+  }
+  .ask > p {
+    font-size: 10px;
+  }
+  .ask-suggestions {
+    gap: 8px;
+  }
+  .ask-suggestions > button {
+    font-size: 11px;
+    padding: 11px 12px;
+  }
+  .ask-form {
+    padding: 7px 8px 7px 12px;
+  }
+  .ask-form input {
+    font-size: 11px;
+  }
+  .ask-submit {
+    width: 30px;
+    height: 30px;
+  }
+  .ask-grounded {
+    font-size: 8px;
+  }
+  .ask-answer p {
+    font-size: 11px;
+  }
+  .demo-note p {
+    font-size: 9px;
+  }
+  .demo-note strong {
+    font-size: 9px;
+  }
+  footer {
+    margin-top: 27px;
+    padding: 22px 0;
+    gap: 15px;
+    font-size: 8px;
+  }
+  .footer-brand {
+    font-size: 16px;
+  }
+  .user-name {
+    display: none;
+  }
+  .user-button {
+    gap: 5px;
+  }
+  .header-actions > .button.small {
+    font-size: 11px;
+    padding: 9px 12px;
+  }
+  .auth-modal {
+    padding: 30px 25px;
+  }
+  .toast {
+    font-size: 11px;
+    padding: 13px 15px;
+    bottom: 16px;
+  }
+  .scorecard,
+  .leaderboard {
+    padding: 20px 14px;
+  }
+  .scorecard h2,
+  .leaderboard h2 {
+    font-size: 15px;
+  }
+  table {
+    font-size: 11px;
+  }
+  thead {
+    font-size: 9px;
+  }
+  td,
+  th {
+    padding: 13px 6px;
+  }
+  .scorecard-total {
+    font-size: 12px;
+  }
+  .scorecard-total span {
+    font-size: 9px;
+  }
+  .leaderboard .card-title p {
+    font-size: 10px;
+  }
+  .bowling-title {
+    font-size: 14px;
+  }
+}

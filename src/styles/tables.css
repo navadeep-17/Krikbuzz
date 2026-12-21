@@ -1,0 +1,149 @@
+.scorecard,
+.leaderboard {
+  padding: 17px 14px;
+}
+.scorecard .card-title {
+  justify-content: space-between;
+  margin-bottom: 15px;
+  gap: 12px;
+}
+.scorecard h2 {
+  font-size: 13px;
+}
+.scorecard .muted {
+  font-size: 9px;
+}
+.table-scroll {
+  overflow: auto;
+}
+table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 9px;
+  text-align: left;
+}
+thead {
+  color: #9ca790;
+  font-size: 8px;
+  font-weight: 400;
+}
+th {
+  font-weight: 500;
+}
+td,
+th {
+  padding: 12px 6px;
+  border-bottom: 1px solid #edf0e6;
+}
+td:not(:first-child),
+thead th:not(:first-child) {
+  text-align: right;
+}
+tbody th {
+  font-weight: 500;
+  color: #6c805a;
+  min-width: 98px;
+}
+th small {
+  display: block;
+  margin-top: 5px;
+  font-size: 7px;
+  color: #a9b29e;
+  font-weight: 400;
+}
+.scorecard-total {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 5px;
+  font-size: 10px;
+}
+.scorecard-total span {
+  color: #96a08a;
+  font-size: 8px;
+}
+.bowling-title {
+  font-size: 12px;
+  color: #677d55;
+  margin: 16px 5px 5px;
+}
+.leaderboard .card-title {
+  align-items: flex-start;
+  margin-bottom: 15px;
+}
+.leaderboard h2 {
+  font-size: 12px;
+}
+.leaderboard .card-title p {
+  font-size: 8px;
+  margin-top: 6px;
+  color: #9da68f;
+}
+.your-row {
+  background: #f2f7e9;
+}
+.your-row small {
+  display: inline;
+  font-size: 7px;
+  color: #90a373;
+  margin-left: 5px;
+}
+.summary {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 18px;
+  margin-top: 20px;
+  color: #7d8c6c;
+}
+.summary h3 {
+  font-size: 12px;
+  color: #637851;
+  margin-bottom: 9px;
+}
+.summary p {
+  font-size: 10px;
+  line-height: 1.8;
+}
+.summary > .icon-button {
+  margin-left: auto;
+}
+.summary > svg {
+  margin-top: 1px;
+}
+footer {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  font-size: 9px;
+  color: #a3ad96;
+  border-top: 1px solid #e3e8da;
+  margin-top: 38px;
+  padding: 24px 0 27px;
+}
+.footer-brand {
+  font-size: 17px;
+  letter-spacing: -0.8px;
+  font-weight: 750;
+  color: #92a382;
+  font-family: 'Manrope', sans-serif;
+}
+.footer-brand > span {
+  font-size: 6px;
+  margin-left: 5px;
+  font-family: 'DM Sans', sans-serif;
+  letter-spacing: 0.6px;
+}
+.footer-right {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 8px;
+}
+.footer-right .live-dot {
+  width: 4px;
+  height: 4px;
+  background: #b4c69e;
+  box-shadow: none;
+}

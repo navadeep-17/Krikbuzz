@@ -1,0 +1,101 @@
+import { test, expect } from '@playwright/test';
+async function signup(page) {
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.getByRole('button', { name: 'Create an account', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Your name').fill('Browser Fan');
+  const email = `browser-${Date.now()}-${Math.random().toString(16).slice(2)}@test.local`;
+  await dialog.getByLabel('Email').fill(email);
+  await dialog.getByLabel('Password', { exact: true }).fill('BrowserCricket!2026');
+  await dialog.getByRole('button', { name: 'Create my account' }).click();
+  await expect(dialog).not.toBeVisible();
+  return email;
+}
+test('layout, keyboard tabs, signup, prediction, moderated chat and logout', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.goto('/');
+  await expect(page.getByRole('region', { name: 'Live scoreboard' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.getByRole('tab', { name: 'Commentary' }).focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('tab', { name: 'Scorecard' })).toBeFocused();
+  await expect(page.getByText('Extras', { exact: true })).toBeVisible();
+  const email = await signup(page);
+  const prediction = page.locator('#predictions');
+  await expect(prediction.getByRole('button', { name: '6–10 runs' })).toBeEnabled();
+  await prediction.getByRole('button', { name: '6–10 runs' }).click();
+  const response = page.waitForResponse(
+    (r) => r.url().endsWith('/predictions') && r.request().method() === 'POST',
+  );
+  await prediction.getByRole('button', { name: 'Lock my prediction' }).click();
+  const posted = await response;
+  expect(posted.status()).toBe(201);
+  await expect(prediction.getByText('Your recent calls')).toBeVisible();
+  const message = `Great cricket ${Date.now()}`;
+  await page.getByLabel('Your chat message').fill(message);
+  await page.getByRole('button', { name: 'Send message' }).click();
+  await expect(page.getByRole('log').getByText(message, { exact: true })).toBeVisible();
+  await page.getByLabel('Your chat message').fill('blocked-test-abuse');
+  await page.getByRole('button', { name: 'Send message' }).click();
+  await expect(page.getByRole('alert')).toContainText('blocked');
+  await page.locator('.user-button').click();
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  const login = page.getByRole('dialog');
+  await login.getByLabel('Email').fill(email);
+  await login.getByLabel('Password', { exact: true }).fill('BrowserCricket!2026');
+  await login.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(login).not.toBeVisible();
+  expect(errors).toEqual([]);
+});
+test('actual socket disconnect replays all missing deliveries and offline reload restores score', async ({
+  page,
+  context,
+}) => {
+  // Instrument native sockets to close them explicitly; browser offline emulation alone
+  // does not reliably close already-open WebSockets.
+  await page.addInitScript(() => {
+    const Native = window.WebSocket;
+    window.__sockets = [];
+    window.__deliveries = [];
+    window.WebSocket = class extends Native {
+      constructor(...args) {
+        super(...args);
+        window.__sockets.push(this);
+        this.addEventListener('message', (event) => {
+          const m = JSON.parse(event.data);
+          if (m.type === 'ball') window.__deliveries.push(m.seq);
+        });
+      }
+    };
+  });
+  await page.goto('/');
+  await expect(page.getByText('Live updates', { exact: true })).toBeVisible();
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
+  const before = await page.evaluate(() => JSON.parse(localStorage.getItem('krikbuzz-score')).seq);
+  await context.setOffline(true);
+  await page.evaluate(() => {
+    window.__sockets.forEach((ws) => ws.close());
+    window.dispatchEvent(new Event('offline'));
+  });
+  await page.waitForTimeout(3500);
+  await context.setOffline(false);
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect
+    .poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('krikbuzz-score')).seq))
+    .toBeGreaterThan(before + 2);
+  const received = await page.evaluate(
+    (before) => window.__deliveries.filter((seq) => seq > before),
+    before,
+  );
+  expect(received).toEqual(Array.from({ length: received.length }, (_, i) => before + i + 1));
+  await context.setOffline(true);
+  await page.evaluate(() => window.__sockets.forEach((ws) => ws.close()));
+  await page.reload();
+  await expect(page.getByRole('region', { name: 'Live scoreboard' })).toBeVisible();
+  await expect(page.getByText('Offline · saved score', { exact: true })).toBeVisible();
+  await context.setOffline(false);
+});

@@ -1,0 +1,237 @@
+.prediction {
+  padding: 20px 18px 0;
+  scroll-margin-top: 20px;
+  background: #fffefb;
+}
+.card-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.card-title h3 {
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: -0.3px;
+}
+.icon-tile {
+  height: 27px;
+  width: 27px;
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.icon-tile.green {
+  background: #edf3e5;
+  color: #6b8f45;
+}
+.icon-tile.gold {
+  background: #faf0d8;
+  color: #b7994d;
+}
+.icon-tile.purple {
+  background: #f0eaf8;
+  color: #9072b8;
+}
+.prediction .card-title {
+  gap: 7px;
+}
+.prediction-kicker {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  color: #85916d;
+  font-size: 7px;
+  font-weight: 550;
+  letter-spacing: 1.2px;
+  margin-top: 25px;
+}
+.prediction h2 {
+  font-size: 22px;
+  font-weight: 650;
+  line-height: 1.4;
+  letter-spacing: -0.8px;
+  margin-top: 9px;
+}
+.prediction > p {
+  font-size: 9px;
+  color: #909783;
+  margin-top: 6px;
+}
+.bucket-options {
+  display: flex;
+  gap: 7px;
+  margin: 20px 0 12px;
+}
+.bucket-options > button {
+  position: relative;
+  border: 1px solid #e3e7d9;
+  border-radius: 7px;
+  flex: 1;
+  min-width: 0;
+  padding: 11px 0;
+  font-size: 16px;
+  font-family: 'Manrope', sans-serif;
+  font-weight: 600;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  background: #fff;
+  color: #4c6042;
+}
+.bucket-options > button > span {
+  font-family: 'DM Sans', sans-serif;
+  font-size: 8px;
+  font-weight: 400;
+  color: #a0a793;
+}
+.bucket-options > button.selected {
+  background: #edf4df;
+  border-color: #93b565;
+  color: #3e6030;
+  opacity: 1;
+}
+.bucket-options > button > svg {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+}
+.prediction-submit {
+  width: 100%;
+  font-size: 10px;
+  padding: 11px 6px;
+  gap: 6px;
+}
+.prediction-rules {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+  align-items: center;
+  color: #8a937e;
+  font-size: 8px;
+  margin: 14px 0 17px;
+}
+.prediction-rules > span {
+  display: flex;
+  gap: 3px;
+  align-items: center;
+}
+.prediction-rules strong {
+  font-weight: 600;
+  color: #61794d;
+}
+.prediction-rules > svg {
+  color: #b0b8a4;
+  margin-left: 2px;
+}
+.prediction-lock {
+  border-top: 1px solid #eaece1;
+  margin: 0 -18px;
+  display: flex;
+  gap: 5px;
+  justify-content: center;
+  align-items: center;
+  padding: 11px 5px;
+  font-size: 7px;
+  color: #9aa28d;
+  background: #fafbf5;
+}
+.mini-leaderboard {
+  padding: 17px;
+}
+.mini-leaderboard .card-title {
+  margin-bottom: 14px;
+}
+.mini-leaderboard .card-title > svg {
+  margin-left: auto;
+  color: #9ba48e;
+}
+.mini-leaderboard .card-title h3 {
+  font-size: 10px;
+}
+.mini-rank {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 0;
+  border-bottom: 1px solid #f0f1ea;
+  font-size: 9px;
+}
+.rank {
+  height: 22px;
+  width: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 9px;
+  background: #f0f2eb;
+  color: #859378;
+}
+.rank-0 {
+  background: #f4edce;
+  color: #aa8b3c;
+}
+.rank-1 {
+  background: #eaece9;
+  color: #858b82;
+}
+.rank-2 {
+  background: #f4e7dc;
+  color: #ae8a6a;
+}
+.rank-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+}
+.mini-rank strong {
+  font-size: 10px;
+}
+.mini-rank small {
+  font-size: 7px;
+  color: #98a18e;
+  font-weight: 400;
+}
+.text-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 13px 0 0;
+  font-size: 9px;
+  color: #6c8357;
+}
+.compact-empty {
+  padding: 9px 0 14px;
+  border-bottom: 1px solid #e9ecdf;
+}
+.compact-empty p {
+  font-size: 10px;
+  color: #708260;
+  margin-bottom: 6px;
+}
+.compact-empty span {
+  font-size: 8px;
+  color: #a1aa95;
+}
+.fair-play {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 0 10px;
+  color: #a1ad93;
+  font-size: 8px;
+  line-height: 1.9;
+}
+.fair-play strong {
+  font-weight: 400;
+  color: #8d9b80;
+}
+.side-column {
+  display: flex;
+  flex-direction: column;
+  gap: 21px;
+}

@@ -17,7 +17,11 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "check:live": "node scripts/check-live.js",
-    "verify:build": "node scripts/verify-build.js"
+    "verify:build": "node scripts/verify-build.js",
+    "test:browser": "playwright test",
+    "test:load:extended": "DURATION_MS=120000 node tests/load.js",
+    "bench:storage": "node scripts/benchmark-storage.js",
+    "test:resilience": "node scripts/test-resilience.js"
   },
   "dependencies": {
     "express": "^5.1.0",
@@ -30,6 +34,7 @@
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.3.7",
+    "@playwright/test": "^1.66.1",
     "prettier": "^3.10.3",
     "vite": "^6.3.5"
   }
