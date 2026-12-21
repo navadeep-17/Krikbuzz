@@ -163,3 +163,5 @@ See [storage analysis](docs/STORAGE.md), [security review](docs/SECURITY.md) and
 Additional Ask examples: “Rohit Sharma strike rate”, “Pat Cummins economy”, “How many extras?”, “Highest-scoring over”, “Summarize the last 6 deliveries”, and “What is the score in the previous innings?”. Named-player and historical answers use recorded snapshots; unsupported players/scopes are refused. Recent analysis is bounded to 30 deliveries.
 
 New engineering commands: `npm run test:browser`, `npm run test:load:extended`, `npm run bench:storage`. Run `ALLOW_COMPOSE_FAULTS=true npm run test:resilience` only against a disposable Compose stack; it deliberately restarts the app and Redis.
+
+Release owner instructions, resource estimates and monitoring plan: [docs/RELEASE.md](docs/RELEASE.md). New accounts have moderated display names; legacy unreviewed names are publicly masked. Configure your private Gemini key locally, then explicitly run `REAL_AI_ACCEPTANCE=true npm run accept:gemini` for genuine provider acceptance. This has not been run with real credentials yet.

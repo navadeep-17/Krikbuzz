@@ -126,3 +126,7 @@ Verified GitHub Actions [run 50803656844](https://github.com/navadeep-17/Krikbuz
 New local verification: 32 backend tests and four Playwright desktop/mobile scenarios passed during implementation. Browser coverage includes signup/logout, predictions, chat moderation, actual socket closure/replay and offline reload. The new CI includes a 120-second load run, Compose application/Redis fault recovery and browser artifacts. These new CI jobs have not yet been run on GitHub; do not confuse them with the successful previous run.
 
 See [storage analysis](docs/STORAGE.md), [security review](docs/SECURITY.md) and [provider/deployment verification checklist](docs/VERIFICATION.md). Real Gemini integration and Railway rollout remain pending credentials and resource approval.
+
+## Release preparation update
+
+All jobs in [run 50848073014](https://github.com/navadeep-17/Krikbuzz/actions/runs/50848073014) succeeded, including extended load and Docker Redis/application recovery. This supersedes the pending-CI statement above for commit ac6a237. See [release instructions](docs/RELEASE.md) for genuine Gemini setup, Railway resource/storage estimates, monitoring through January 31, 2027, and remaining manual acceptance. No paid resources have been provisioned.

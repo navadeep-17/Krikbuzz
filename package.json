@@ -21,7 +21,8 @@
     "test:browser": "playwright test",
     "test:load:extended": "DURATION_MS=120000 node tests/load.js",
     "bench:storage": "node scripts/benchmark-storage.js",
-    "test:resilience": "node scripts/test-resilience.js"
+    "test:resilience": "node scripts/test-resilience.js",
+    "accept:gemini": "node scripts/accept-gemini.js"
   },
   "dependencies": {
     "express": "^5.1.0",

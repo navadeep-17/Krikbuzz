@@ -31,3 +31,7 @@ Further AI coding assistance added durable leased commentary/summary work, stale
 ## Production engineering milestone
 
 AI coding assistance implemented streamed replay, load-test latency classification, restart/fault test harnesses, stored-data analytics, bounded admission controls, retention and frontend module extraction. Playwright uses an explicitly test-only AI adapter. Public GitHub Actions evidence was retrieved from run 50803656844 and its logs rather than inferred. No real Gemini results or paid deployment outcomes are claimed.
+
+## Release preparation
+
+AI coding assistance corrected persisted-cursor reload recovery, added display-name moderation/public masking and a deterministic scope gate for Ask. Audits and CI status were checked with actual tool output. The genuine-Gemini acceptance runner is opt-in and has not been executed with a real key. Resource estimates are documented assumptions, not deployment measurements.
