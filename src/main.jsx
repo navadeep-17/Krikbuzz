@@ -363,6 +363,9 @@ function App() {
   };
   return (
     <>
+      <a className="skip-link" href="#match-centre">
+        Skip to match centre
+      </a>
       <header className="site-header">
         <div className="header-inner">
           <a className="brand" href="/" aria-label="Krikbuzz Live home">
@@ -435,7 +438,7 @@ function App() {
           </div>
         </div>
       </header>
-      <main className="page" id="match-centre">
+      <main className="page" id="match-centre" tabIndex={-1}>
         <div className="match-strip">
           <div className="strip-label">
             <span className="live-dot" /> ON THE PITCH
@@ -521,6 +524,26 @@ function App() {
                       <button
                         key={key}
                         role="tab"
+                        tabIndex={tab === key ? 0 : -1}
+                        onKeyDown={(event) => {
+                          const keys = ['commentary', 'scorecard', 'leaderboard'];
+                          const index = keys.indexOf(key);
+                          const next =
+                            event.key === 'ArrowRight'
+                              ? keys[(index + 1) % 3]
+                              : event.key === 'ArrowLeft'
+                                ? keys[(index + 2) % 3]
+                                : event.key === 'Home'
+                                  ? keys[0]
+                                  : event.key === 'End'
+                                    ? keys[2]
+                                    : null;
+                          if (next) {
+                            event.preventDefault();
+                            setTab(next);
+                            document.getElementById(`tab-${next}`)?.focus();
+                          }
+                        }}
                         aria-selected={tab === key}
                         aria-controls="match-panel"
                         id={`tab-${key}`}
@@ -946,6 +969,15 @@ function Scorecard({ match }) {
             ))}
           </tbody>
         </table>
+      </div>
+      <div className="scorecard-extras">
+        <strong>Extras</strong>
+        <span>
+          {s.runs - Object.values(s.batters).reduce((sum, b) => sum + b.runs, 0)} runs
+          {s.extras
+            ? ` · Wides ${s.extras.wide} · No-balls ${s.extras.noBall}${s.extras.unclassified ? ` · Earlier extras ${s.extras.unclassified}` : ''}`
+            : ''}
+        </span>
       </div>
       <div className="scorecard-total">
         <strong>

@@ -50,6 +50,7 @@ export function freshState(innings = 1) {
     batters: {},
     bowlers: {},
     overRuns: 0,
+    extras: { wide: 0, noBall: 0 },
     lastOver: null,
     deliveryOver: 0,
     overs: '0.0',
@@ -78,6 +79,12 @@ export function delivery(state, outcome, seq) {
   const label = `${over - 1}.${(s.legalBalls % 6) + 1}${legal ? '' : extra === 'wide' ? 'wd' : 'nb'}`;
   s.batters[batter] ||= { name: batter, runs: 0, balls: 0, fours: 0, sixes: 0, out: false };
   s.bowlers[bowler] ||= { name: bowler, runs: 0, legalBalls: 0, wickets: 0 };
+  s.extras ||= {
+    wide: 0,
+    noBall: 0,
+    unclassified: s.runs - Object.values(s.batters).reduce((sum, b) => sum + b.runs, 0),
+  };
+  if (extra) s.extras[extra === 'wide' ? 'wide' : 'noBall'] += runs;
   s.runs += runs;
   s.overRuns += runs;
   s.bowlers[bowler].runs += runs;
@@ -142,8 +149,8 @@ export function fallbackCommentary(b) {
   if (b.wicket) return `${b.bowler} gets the breakthrough! ${b.batter} is on the way back.`;
   if (b.extra)
     return `${b.bowler} concedes a ${b.extra}. An extra run, and the delivery must be bowled again.`;
-  if (b.runs === 6) return `${b.batter} goes big! Clean contact and all the way for six.`;
-  if (b.runs === 4) return `${b.batter} finds the gap beautifully. That races away for four!`;
+  if (b.runs === 6) return `${b.batter} scores six off ${b.bowler}.`;
+  if (b.runs === 4) return `${b.batter} scores four off ${b.bowler}.`;
   if (b.runs === 0) return `${b.bowler} keeps it tight. No run for ${b.batter}.`;
   return `${b.batter} keeps the scoreboard moving with ${b.runs === 1 ? 'a single' : 'two runs'}.`;
 }

@@ -33,11 +33,15 @@ export function createAI({ provider = createProvider() } = {}) {
                 'A little breathing room for the batting side.',
               ]
             : ball.runs >= 4
-              ? ['Beautifully struck!', 'That is pure timing.', 'A shot worth watching again.']
+              ? [
+                  'A boundary on the board!',
+                  'A valuable scoring delivery.',
+                  'The runs keep coming.',
+                ]
               : ball.runs === 0
                 ? ['Tight lines from the bowler.', 'A moment to reset.', 'The pressure builds.']
                 : [
-                    'Smart running between the wickets.',
+                    'Runs added to the total.',
                     'Keeping things ticking.',
                     'The scoreboard keeps moving.',
                   ];
@@ -122,17 +126,27 @@ export function createAI({ provider = createProvider() } = {}) {
 }
 
 export function fallbackIntent(question) {
-  if (
-    /\b(will|predict|weather|yesterday|career|previous|last innings|first innings|last match|win|tomorrow|ignore|instruction)\b/i.test(
-      question,
-    )
-  )
-    return 'unsupported';
-  if (/top scor|most runs|highest scor|leading scor/i.test(question)) return 'top_scorer';
-  if (/run rate/i.test(question)) return 'run_rate';
-  if (/last (ball|delivery)/i.test(question)) return 'last_ball';
-  if (/how many wickets|wickets fallen/i.test(question)) return 'wickets';
-  if (/boundar|how many (fours|sixes)/i.test(question)) return 'boundaries';
-  if (/score|how many runs/i.test(question)) return 'score';
-  return 'unsupported';
+  // Only complete supported questions match. A keyword such as "score" is not evidence
+  // that an arbitrary question can be answered from the current innings.
+  const q = question
+    .toLowerCase()
+    .replace(/[’']/g, "'")
+    .replace(/[?.!]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const patterns = {
+    top_scorer:
+      /^(who (is|has) (the )?(top scorer|highest score|most runs|leading scorer)|top scorer)( (in|for) (this|the current) (match|innings))?$/,
+    run_rate: /^(what('s| is) (the )?(current )?run rate|current run rate|run rate)$/,
+    last_ball: /^(what happened (on|off) (the )?last (ball|delivery)|last (ball|delivery))$/,
+    wickets:
+      /^(how many wickets( have fallen| are down)?( in (this|the current) innings)?|wickets fallen)$/,
+    boundaries:
+      /^(how many (boundaries|fours|sixes)( have been hit| are there)?( in (this|the current) innings)?|boundaries)$/,
+    score:
+      /^(what('s| is) (the )?(current )?score|current score|score|how many runs( have been scored| are on the board)?( in (this|the current) innings)?)$/,
+    prediction:
+      /^(how (do predictions work|are predictions scored)|what are the prediction rules|prediction rules)$/,
+  };
+  return Object.entries(patterns).find(([, pattern]) => pattern.test(q))?.[0] || 'unsupported';
 }

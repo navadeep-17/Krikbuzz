@@ -46,3 +46,7 @@ Record subsequent actual outcomes here. Do not mark pending checks as passed mer
 New assertions cover durable AI jobs after restart, stale lease-owner protection, early all-out cancellation, persisted summaries, next-innings prediction windows, one-time replica bootstrap, request coalescing, bounded concurrency, daily budgets and UTC rollover, validation before caching, real abort deadlines, protected diagnostics, stale-demo readiness and client timeout/error handling.
 
 CI now also starts the full Compose stack and runs readiness plus reconnect/load smoke checks. Real Redis atomic-budget and cross-replica checks remain conditional on `TEST_REDIS_URL`. The workflow is configured, not claimed to have run. The outstanding credential, Docker, browser and production checks above still apply.
+
+## Grounding and accessibility pass — 21 December 2026
+
+Added regression coverage for unrelated/out-of-scope questions containing cricket keywords and for reconciliation of batter runs plus extras with the total. Commentary no longer asserts unrecorded shot placement or timing. The scorecard shows wide/no-ball totals; older stored innings retain unclassified historical extras. Tabs support arrow keys/Home/End and roving focus, plus a skip-to-content link. Browser verification remains pending.

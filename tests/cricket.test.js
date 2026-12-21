@@ -37,3 +37,37 @@ test('partial final over completes innings after tenth wicket', () => {
   assert.equal(b.completedOverRuns, 8);
   assert.equal(b.state.overs, '0.5');
 });
+test('batter totals plus extras reconcile with the score and commentary uses only observed facts', async () => {
+  const { fallbackCommentary } = await import('../server/cricket.js');
+  let state = freshState();
+  for (const [i, outcome] of [
+    { runs: 1, extra: 'wide' },
+    { runs: 1, extra: 'no-ball' },
+    { runs: 4 },
+    { runs: 6 },
+    { runs: 1 },
+  ].entries())
+    state = delivery(state, outcome, i + 1).state;
+  assert.equal(state.extras.wide, 1);
+  assert.equal(state.extras.noBall, 1);
+  assert.equal(
+    Object.values(state.batters).reduce((sum, b) => sum + b.runs, 0) +
+      state.extras.wide +
+      state.extras.noBall,
+    state.runs,
+  );
+  const boundary = delivery(freshState(), { runs: 4 }, 1);
+  assert.equal(
+    fallbackCommentary(boundary),
+    `${boundary.batter} scores four off ${boundary.bowler}.`,
+  );
+});
+test('legacy score snapshots preserve previously recorded extras during upgrade', () => {
+  const legacy = freshState();
+  delete legacy.extras;
+  legacy.runs = 3;
+  const ball = delivery(legacy, { runs: 1, extra: 'wide' }, 1);
+  assert.equal(ball.state.extras.unclassified, 3);
+  assert.equal(ball.state.extras.wide, 1);
+  assert.equal(ball.state.runs, 4);
+});
