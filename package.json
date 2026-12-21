@@ -15,7 +15,9 @@
     "test:load": "node tests/load.js",
     "preview:local": "node scripts/preview.js",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "check:live": "node scripts/check-live.js",
+    "verify:build": "node scripts/verify-build.js"
   },
   "dependencies": {
     "express": "^5.1.0",

@@ -36,6 +36,8 @@ Approval authorizes the specific agreed resources, not unlimited scaling. Two re
    GEMINI_API_KEY=<secret from owner>
    AI_MODEL=gemini-2.5-flash-lite
    AI_TIMEOUT_MS=2500
+   AI_MAX_CONCURRENT=8
+   AI_DAILY_REQUEST_LIMIT=5000
    SIM_INTERVAL_MS=2500
    ADMIN_EMAIL=<owner-chosen admin address>
    ADMIN_PASSWORD=<unique password of at least 12 characters>
@@ -55,9 +57,10 @@ Railway references: [Docker Compose migration guide](https://railway.com/guides/
 
 ```sh
 BASE_URL=https://your-app.up.railway.app CLIENTS=50 DURATION_MS=30000 npm run test:load
+BASE_URL=https://your-app.up.railway.app npm run check:live
 ```
 
-The script opens 50 real sockets, verifies contiguous sequences, compares final cursors, and reports receive latency against each stored delivery timestamp. Server/client clocks must be synchronized for absolute network latency measurements. Run it from the evaluator's likely region and record p95/max values. Startup replay latency is included, so begin the test with a current cursor.
+The load script opens 50 real sockets, deliberately disconnects ten of them, reconnects at their saved cursors, and verifies every delivery through a final stored watermark. It reports live delivery latency separately from historical replay. Server/client clocks must be synchronized for absolute network latency measurements. Run it from the evaluator's likely region and record p95/max values. Startup replay latency is included, so begin the test with a current cursor.
 
 Also verify manually:
 
@@ -77,7 +80,7 @@ For the optional two-replica check, use a dedicated test database/Redis and `TES
 A repository cannot guarantee uptime by itself. The following operational work is required after deployment:
 
 - Keep billing funded and any sleep feature disabled; use `ALWAYS` restart behavior and the healthcheck.
-- Configure an uptime monitor at a suitable interval for `/api/health`, plus a stale-sequence monitor that alerts if `demo.seq` stops advancing. A healthy HTTP process alone does not establish a healthy simulator.
+- Configure an uptime monitor at a suitable interval for `/api/health` and `/api/readiness`, plus the `npm run check:live` stale-sequence check on your approved monitoring host. A healthy HTTP process alone does not establish a healthy simulator.
 - Monitor PostgreSQL storage, connections, backup status; Redis availability; application restarts and memory; Gemini error/quota metrics and spend.
 - Set provider and Railway budget alerts. Avoid per-fan commentary generation: it is produced once per ball and shared.
 - Check the public link daily and after any deploy. Retain a known-good image/commit for rollback.
@@ -90,10 +93,27 @@ This build does not install a monitoring service, schedule external checks, prom
 
 **Bad application deploy:** redeploy the last passing image/commit. The current schema is additive and the authoritative score remains in PostgreSQL. Back up before future destructive schema changes.
 
-**AI outage:** score delivery continues. Commentary/summary use stored-data fallbacks. Supported Ask queries use deterministic grounding; chat fails closed with 503 until moderation recovers. Check quota/key/model/provider status. Never route unmoderated production chat around this failure.
+**AI outage:** score delivery continues. Persisted jobs retry automatically, with expiring leases for crash recovery and a maximum of five attempts. Admin diagnostics show pending/running/failed counts and shared budget use. After fixing a sustained outage, an operator can deliberately requeue failed jobs in a controlled batch; do not clear the shared budget automatically. Commentary/summary use stored-data fallbacks. Supported Ask queries use deterministic grounding; chat fails closed with 503 until moderation recovers. Check quota/key/model/provider status. Never route unmoderated production chat around this failure.
 
-**Redis outage:** local score fan-out continues. PostgreSQL recovery polling repairs delivery gaps on other replicas; chat/invalidation pub/sub may be missed until reconnect history refresh. Restore Redis and verify cross-replica traffic. The simulator never waits on Redis publish acknowledgments.
+**Redis outage:** local score fan-out continues. PostgreSQL recovery polling repairs delivery gaps on other replicas; chat/invalidation pub/sub may be missed until reconnect history refresh. Uncached model requests also pause when the shared daily budget cannot be reserved; cached grounded decisions may still be served. Restore Redis and verify cross-replica traffic. The simulator never waits on Redis publish acknowledgments.
 
 **PostgreSQL outage:** healthcheck returns 503; simulator ticks fail safely without creating unpersisted events. Restore database service, verify latest sequence and let the timer resume. Reconnecting clients replay stored deliveries.
 
 **Slow-client burst:** overflowing sockets close with 1013 and reconnect using cursors. Investigate process resources/reconnect load before increasing limits.
+
+## Requeueing AI failures after an incident
+
+Use an approved administrative PostgreSQL session after confirming provider health and remaining budget. This transaction requeues at most 100 failed jobs for the demo; the worker resumes them automatically. It never changes ball sequences or score state.
+
+```sql
+WITH retry AS (
+  SELECT match_id, seq, kind FROM ai_jobs
+  WHERE status = 'failed' AND match_id = 'demo'
+  ORDER BY seq DESC LIMIT 100 FOR UPDATE SKIP LOCKED
+)
+UPDATE ai_jobs j SET status = 'pending', attempts = 0,
+  available_at = 0, lease_until = 0, owner = NULL
+FROM retry r WHERE j.match_id = r.match_id AND j.seq = r.seq AND j.kind = r.kind;
+```
+
+Review `/api/admin/diagnostics` between batches. The daily API budget remains in Redis across app restarts and is shared by replicas; it resets on the next UTC day. A local preview without Redis reports its weaker process-local scope explicitly.

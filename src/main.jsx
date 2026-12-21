@@ -1,3 +1,5 @@
+import { api } from './api.js';
+import { predictionWindow } from '../shared/predictions.js';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
@@ -37,30 +39,13 @@ const readStorage = (key) => {
     return null;
   }
 };
-async function api(path, { body, token, method, signal } = {}) {
-  const response = await fetch(path, {
-    signal,
-    method: method || (body ? 'POST' : 'GET'),
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  const data = await response.json();
-  if (!response.ok)
-    throw Object.assign(new Error(data.error || 'Something went wrong. Please try again.'), {
-      status: response.status,
-    });
-  return data;
-}
 const overLabel = (n) => `${Math.floor(n / 6)}.${n % 6}`;
 function useLive(onMessage) {
   const [match, setMatch] = useState(() => readStorage('krikbuzz-score'));
-  const [balls, setBalls] = useState([]);
-  const [connection, setConnection] = useState('connecting');
-  const [error, setError] = useState('');
-  const [status, setStatus] = useState(null);
+  const [balls, setBalls] = useState([]),
+    [connection, setConnection] = useState('connecting');
+  const [error, setError] = useState(''),
+    [status, setStatus] = useState(null);
   const handler = useRef(onMessage);
   handler.current = onMessage;
   useEffect(() => {
@@ -68,16 +53,104 @@ function useLive(onMessage) {
       socket,
       retry,
       failures = 0,
-      seq = 0;
+      seq = 0,
+      initialized = false,
+      lastMessage = Date.now();
     const controller = new AbortController();
-    const save = (m) => {
-      setMatch(m);
+    const save = (next) => {
+      setMatch(next);
       try {
-        localStorage.setItem('krikbuzz-score', JSON.stringify(m));
+        localStorage.setItem('krikbuzz-score', JSON.stringify(next));
       } catch {}
     };
-    async function connect() {
+    function receive(event) {
       if (stopped) return;
+      let message;
+      try {
+        message = JSON.parse(event.data);
+      } catch {
+        return;
+      }
+      lastMessage = Date.now();
+      if (message.type === 'connected') setConnection(message.latestSeq > seq ? 'syncing' : 'live');
+      if (message.type === 'replay_complete') setConnection('live');
+      if (message.type === 'ball') {
+        if (message.seq <= seq) return;
+        if (message.seq !== seq + 1) {
+          socket.close();
+          return;
+        }
+        seq = message.seq;
+        setMatch((previous) => {
+          const next = { ...previous, state: message.state, seq };
+          try {
+            localStorage.setItem('krikbuzz-score', JSON.stringify(next));
+          } catch {}
+          return next;
+        });
+        setBalls((previous) => [...previous, message].slice(-60));
+      }
+      if (message.type === 'commentary')
+        setBalls((previous) =>
+          previous.map((ball) =>
+            ball.seq === message.seq
+              ? {
+                  ...ball,
+                  commentary: message.commentary,
+                  commentarySource: message.commentarySource,
+                }
+              : ball,
+          ),
+        );
+      handler.current?.(message);
+    }
+    function schedule() {
+      if (stopped) return;
+      clearTimeout(retry);
+      setConnection(navigator.onLine ? 'reconnecting' : 'offline');
+      if (navigator.onLine)
+        retry = setTimeout(
+          initialize,
+          Math.min(1000 * 2 ** failures++, 10000) + Math.random() * 400,
+        );
+    }
+    function openSocket() {
+      if (
+        stopped ||
+        !navigator.onLine ||
+        socket?.readyState === WebSocket.OPEN ||
+        socket?.readyState === WebSocket.CONNECTING
+      )
+        return;
+      const current = new WebSocket(
+        `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/ws?matchId=${matchId}&since=${seq}`,
+      );
+      socket = current;
+      current.onopen = () => {
+        if (stopped || socket !== current) return;
+        failures = 0;
+        lastMessage = Date.now();
+        setError('');
+        setConnection('syncing');
+      };
+      current.onmessage = (event) => {
+        if (socket === current) receive(event);
+      };
+      current.onclose = () => {
+        if (socket === current) schedule();
+      };
+      current.onerror = () => current.close();
+    }
+    async function initialize() {
+      if (stopped) return;
+      if (!navigator.onLine) {
+        setConnection('offline');
+        return;
+      }
+      if (initialized) {
+        openSocket();
+        return;
+      }
       try {
         const m = await api(apiRoot, { signal: controller.signal });
         const history = await api(`${apiRoot}/balls?since=${Math.max(0, m.seq - 40)}`, {
@@ -88,109 +161,46 @@ function useLive(onMessage) {
         seq = latest?.seq || m.seq;
         save(latest ? { ...m, state: latest.state, seq } : m);
         setBalls(history.balls.slice(-60));
+        initialized = true;
         setError('');
-        socket = new WebSocket(
-          `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/ws?matchId=${matchId}&since=${seq}`,
-        );
-        socket.onopen = () => {
-          if (stopped) return;
-          failures = 0;
-          setConnection('live');
-        };
-        socket.onmessage = (e) => {
-          const msg = JSON.parse(e.data);
-          if (msg.type === 'ball') {
-            if (msg.seq <= seq) return;
-            // A gap is repaired by opening a socket at the last applied cursor.
-            if (msg.seq !== seq + 1) {
-              socket.close();
-              return;
-            }
-            seq = msg.seq;
-            setMatch((previous) => {
-              const next = { ...previous, state: msg.state, seq };
-              try {
-                localStorage.setItem('krikbuzz-score', JSON.stringify(next));
-              } catch {}
-              return next;
-            });
-            setBalls((previous) => [...previous, msg].slice(-60));
-          }
-          if (msg.type === 'commentary')
-            setBalls((previous) =>
-              previous.map((b) =>
-                b.seq === msg.seq
-                  ? { ...b, commentary: msg.commentary, commentarySource: msg.commentarySource }
-                  : b,
-              ),
-            );
-          handler.current?.(msg);
-        };
-        socket.onclose = () => {
-          if (stopped) return;
-          setConnection(navigator.onLine ? 'reconnecting' : 'offline');
-          retry = setTimeout(reconnect, Math.min(1000 * 2 ** failures++, 10000));
-        };
-        socket.onerror = () => socket.close();
+        openSocket();
       } catch (e) {
-        if (stopped) return;
-        setError(e.message);
-        setConnection(navigator.onLine ? 'reconnecting' : 'offline');
-        retry = setTimeout(connect, 3000);
+        if (!stopped) {
+          setError(e.message);
+          schedule();
+        }
       }
     }
-    function reconnect() {
-      if (stopped) return;
-      // Preserve the cursor across disconnects. Every missed delivery comes from the durable log.
-      socket = new WebSocket(
-        `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/ws?matchId=${matchId}&since=${seq}`,
-      );
-      socket.onopen = () => {
-        failures = 0;
-        setConnection('live');
-        setError('');
-      };
-      socket.onmessage = (e) => {
-        const msg = JSON.parse(e.data);
-        if (msg.type === 'ball' && msg.seq > seq) {
-          if (msg.seq !== seq + 1) {
-            socket.close();
-            return;
-          }
-          seq = msg.seq;
-          setMatch((previous) => {
-            const next = { ...previous, state: msg.state, seq };
-            try {
-              localStorage.setItem('krikbuzz-score', JSON.stringify(next));
-            } catch {}
-            return next;
-          });
-          setBalls((previous) => [...previous, msg].slice(-60));
-        } else if (msg.type === 'commentary')
-          setBalls((previous) =>
-            previous.map((b) =>
-              b.seq === msg.seq
-                ? { ...b, commentary: msg.commentary, commentarySource: msg.commentarySource }
-                : b,
-            ),
-          );
-        handler.current?.(msg);
-      };
-      socket.onclose = () => {
-        if (stopped) return;
-        setConnection(navigator.onLine ? 'reconnecting' : 'offline');
-        retry = setTimeout(reconnect, Math.min(1000 * 2 ** failures++, 10000));
-      };
-      socket.onerror = () => socket.close();
-    }
+    const offline = () => {
+      clearTimeout(retry);
+      socket?.close();
+      setConnection('offline');
+    };
+    const online = () => {
+      clearTimeout(retry);
+      if (!socket || socket.readyState > 1) void initialize();
+    };
+    window.addEventListener('offline', offline);
+    window.addEventListener('online', online);
+    const watchdog = setInterval(() => {
+      if (
+        socket?.readyState === WebSocket.OPEN &&
+        navigator.onLine &&
+        Date.now() - lastMessage > 12000
+      )
+        socket.close();
+    }, 3000);
     void api('/api/status', { signal: controller.signal })
       .then(setStatus)
       .catch(() => {});
-    void connect();
+    void initialize();
     return () => {
       stopped = true;
       controller.abort();
       clearTimeout(retry);
+      clearInterval(watchdog);
+      window.removeEventListener('offline', offline);
+      window.removeEventListener('online', online);
       socket?.close();
     };
   }, []);
@@ -204,32 +214,70 @@ function App() {
   const [leaderboard, setLeaderboard] = useState([]);
   const [messages, setMessages] = useState([]);
   const [predictions, setPredictions] = useState([]);
+  const [leaderboardError, setLeaderboardError] = useState(''),
+    [chatError, setChatError] = useState(''),
+    [picksError, setPicksError] = useState('');
+  const [leaderboardLoading, setLeaderboardLoading] = useState(true),
+    [picksLoading, setPicksLoading] = useState(false);
   const [notified, setNotified] = useState(false);
   const [menu, setMenu] = useState(false);
   const [summary, setSummary] = useState(null);
   const notificationRef = useRef(false);
   const [activeNav, setActiveNav] = useState('Match centre');
-  const loadLeaderboard = useCallback(
-    () =>
-      api(`${apiRoot}/leaderboard`)
-        .then((d) => setLeaderboard(d.leaderboard))
-        .catch(() => {}),
+  const mergeMessages = useCallback(
+    (incoming) =>
+      setMessages((previous) => {
+        const map = new Map([...previous, ...incoming].map((m) => [m.id, m]));
+        return [...map.values()]
+          .sort((a, b) => Number(a.createdAt) - Number(b.createdAt))
+          .slice(-50);
+      }),
     [],
   );
+  const loadChat = useCallback(
+    () =>
+      api(`${apiRoot}/chat`)
+        .then((d) => {
+          mergeMessages(d.messages);
+          setChatError('');
+        })
+        .catch((error) => setChatError(error.message)),
+    [mergeMessages],
+  );
+  const loadLeaderboard = useCallback(() => {
+    setLeaderboardLoading(true);
+    return api(`${apiRoot}/leaderboard`)
+      .then((d) => {
+        setLeaderboard(d.leaderboard);
+        setLeaderboardError('');
+      })
+      .catch((e) => setLeaderboardError(e.message))
+      .finally(() => setLeaderboardLoading(false));
+  }, []);
   const loadPredictions = useCallback(() => {
-    if (session)
-      api(`${apiRoot}/predictions`, { token: session.token })
-        .then((d) => setPredictions(d.predictions))
-        .catch(() => {});
-    else setPredictions([]);
+    if (!session) {
+      setPredictions([]);
+      setPicksError('');
+      setPicksLoading(false);
+      return;
+    }
+    setPicksLoading(true);
+    return api(`${apiRoot}/predictions`, { token: session.token })
+      .then((d) => {
+        setPredictions(d.predictions);
+        setPicksError('');
+      })
+      .catch((error) => {
+        if (error.status === 401) {
+          setSession(null);
+          localStorage.removeItem('krikbuzz-session');
+          setToast('Your session expired. Sign in to make your next call.');
+        } else setPicksError(error.message);
+      })
+      .finally(() => setPicksLoading(false));
   }, [session]);
   const onMessage = (msg) => {
-    if (msg.type === 'chat')
-      setMessages((previous) =>
-        previous.some((m) => m.id === msg.message.id)
-          ? previous
-          : [...previous, msg.message].slice(-50),
-      );
+    if (msg.type === 'chat') mergeMessages([msg.message]);
     if (
       msg.type === 'leaderboard' ||
       (msg.type === 'ball' && (msg.overComplete || msg.inningsComplete))
@@ -238,22 +286,19 @@ function App() {
       loadPredictions();
     }
     if (msg.type === 'connected') {
+      api(`${apiRoot}/summaries`)
+        .then((d) => {
+          if (d.summaries[0]) setSummary(d.summaries[0]);
+        })
+        .catch(() => {});
       loadLeaderboard();
       loadPredictions();
-      api(`${apiRoot}/chat`)
-        .then((d) =>
-          setMessages((prev) => {
-            const map = new Map([...d.messages, ...prev].map((m) => [m.id, m]));
-            return [...map.values()]
-              .sort((a, b) => Number(a.createdAt) - Number(b.createdAt))
-              .slice(-50);
-          }),
-        )
-        .catch(() => {});
+      loadChat();
     }
     if (msg.type === 'summary') setSummary(msg);
     if (
       msg.type === 'ball' &&
+      !msg.replay &&
       msg.wicket &&
       notificationRef.current &&
       document.hidden &&
@@ -268,16 +313,9 @@ function App() {
   };
   const { match, balls, connection, error, status } = useLive(onMessage);
   useEffect(() => {
-    api(`${apiRoot}/chat`)
-      .then((d) =>
-        setMessages((prev) => {
-          const map = new Map([...d.messages, ...prev].map((m) => [m.id, m]));
-          return [...map.values()].slice(-50);
-        }),
-      )
-      .catch(() => {});
+    loadChat();
     loadLeaderboard();
-  }, [loadLeaderboard]);
+  }, [loadChat, loadLeaderboard]);
   useEffect(() => {
     loadPredictions();
   }, [loadPredictions]);
@@ -368,6 +406,21 @@ function App() {
                 {menu && (
                   <div className="user-menu">
                     <span>{session.user.email}</span>
+                    {session.user.role === 'admin' && (
+                      <button
+                        onClick={async () => {
+                          setMenu(false);
+                          try {
+                            await api(`${apiRoot}/simulate`, { token: session.token, body: {} });
+                            setToast('Admin delivery added to the match.');
+                          } catch (error) {
+                            setToast(error.message);
+                          }
+                        }}
+                      >
+                        <Radio size={15} /> Simulate delivery
+                      </button>
+                    )}
                     <button onClick={signout}>
                       <LogOut size={15} /> Sign out
                     </button>
@@ -420,9 +473,11 @@ function App() {
                 ? 'Live updates'
                 : connection === 'connecting'
                   ? 'Connecting…'
-                  : connection === 'offline'
-                    ? 'Offline · saved score'
-                    : 'Reconnecting…'}
+                  : connection === 'syncing'
+                    ? 'Catching up…'
+                    : connection === 'offline'
+                      ? 'Offline · saved score'
+                      : 'Reconnecting…'}
             </span>
             <span className="connection-divider" />
             <span className="muted">
@@ -435,7 +490,9 @@ function App() {
             <WifiOff size={17} />
             {connection === 'offline'
               ? 'You’re offline. Showing your last saved score.'
-              : 'Connection interrupted. We’ll replay every missed delivery when you reconnect.'}
+              : connection === 'syncing'
+                ? 'Catching up on missed deliveries. Your score will be live in a moment.'
+                : 'Connection interrupted. We’ll replay every missed delivery when you reconnect.'}
           </div>
         )}
         {!match ? (
@@ -486,7 +543,13 @@ function App() {
                     ) : tab === 'scorecard' ? (
                       <Scorecard match={match} />
                     ) : (
-                      <Leaderboard rows={leaderboard} user={session?.user} />
+                      <Leaderboard
+                        rows={leaderboard}
+                        user={session?.user}
+                        error={leaderboardError}
+                        loading={leaderboardLoading}
+                        retry={loadLeaderboard}
+                      />
                     )}
                   </section>
                 </div>
@@ -497,6 +560,8 @@ function App() {
                     session={session}
                     requireAuth={requireAuth}
                     predictions={predictions}
+                    loadError={picksError}
+                    loading={picksLoading}
                     reload={loadPredictions}
                     toast={setToast}
                   />
@@ -508,7 +573,11 @@ function App() {
                       <h3>The fan leaderboard</h3>
                       <ArrowUpRight size={16} />
                     </div>
-                    {leaderboard.length ? (
+                    {leaderboardError ? (
+                      <ResourceNotice error={leaderboardError} retry={loadLeaderboard} />
+                    ) : leaderboardLoading && !leaderboard.length ? (
+                      <ResourceNotice loading />
+                    ) : leaderboard.length ? (
                       leaderboard.slice(0, 3).map((r, i) => (
                         <div className="mini-rank" key={r.id}>
                           <span className={`rank rank-${i}`}>{i + 1}</span>
@@ -567,7 +636,14 @@ function App() {
               )}
             </div>
             <aside className="side-column">
-              <Chat messages={messages} session={session} requireAuth={requireAuth} />
+              <Chat
+                messages={messages}
+                session={session}
+                requireAuth={requireAuth}
+                historyError={chatError}
+                retry={loadChat}
+                onPosted={(message) => mergeMessages([message])}
+              />
               <Ask session={session} requireAuth={requireAuth} enabled={status?.ai.enabled} />
               <div className="demo-note">
                 <Radio size={16} />
@@ -909,7 +985,27 @@ function Scorecard({ match }) {
     </div>
   );
 }
-function Leaderboard({ rows, user }) {
+function ResourceNotice({ error, loading, retry }) {
+  return (
+    <div className="resource-notice" role={error ? 'alert' : 'status'}>
+      {loading ? (
+        <>
+          <LoaderCircle size={13} className="spin" /> Loading…
+        </>
+      ) : (
+        <>
+          <span>{error}</span>
+          {retry && (
+            <button onClick={retry}>
+              <RefreshCw size={12} /> Retry
+            </button>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+function Leaderboard({ rows, user, error, loading, retry }) {
   return (
     <div className="panel leaderboard">
       <div className="card-title">
@@ -921,7 +1017,11 @@ function Leaderboard({ rows, user }) {
           <p>10 for a perfect pick. 3 for a near miss.</p>
         </div>
       </div>
-      {rows.length ? (
+      {error ? (
+        <ResourceNotice error={error} retry={retry} />
+      ) : loading && !rows.length ? (
+        <ResourceNotice loading />
+      ) : rows.length ? (
         <table>
           <thead>
             <tr>
@@ -959,14 +1059,21 @@ function Leaderboard({ rows, user }) {
     </div>
   );
 }
-function Prediction({ match, balls, session, requireAuth, predictions, reload, toast }) {
+function Prediction({
+  match,
+  balls,
+  session,
+  requireAuth,
+  predictions,
+  reload,
+  toast,
+  loadError,
+  loading,
+}) {
   const s = match.state;
-  const ended = s.legalBalls >= 120 || s.wickets >= 10;
-  const currentOver = Math.floor(s.legalBalls / 6) + 1;
-  const hasStarted = balls.some((b) => b.innings === s.innings && b.over === currentOver);
-  const innings = ended ? s.innings + 1 : s.innings;
-  const over = ended ? 1 : currentOver + (hasStarted ? 1 : 0);
-  const available = over <= 20;
+  const window = s.predictionWindow || predictionWindow(s, balls.at(-1)?.over || 0);
+  const { innings, over } = window;
+  const available = true;
   const chosen = predictions.find((p) => p.innings === innings && p.over === over);
   const [selected, setSelected] = useState(null),
     [busy, setBusy] = useState(false),
@@ -1006,7 +1113,7 @@ function Prediction({ match, balls, session, requireAuth, predictions, reload, t
       </div>
       <div className="prediction-kicker">
         <span className="tiny-dot" />
-        {available ? `PREDICT OVER ${over}` : 'NEXT INNINGS COMING UP'}
+        {innings !== s.innings ? `NEXT INNINGS · OVER ${over}` : `PREDICT OVER ${over}`}
       </div>
       <h2>
         What’s the next
@@ -1018,7 +1125,7 @@ function Prediction({ match, balls, session, requireAuth, predictions, reload, t
         {['0-5', '6-10', '11+'].map((b) => (
           <button
             key={b}
-            disabled={busy || !!chosen || !available}
+            disabled={busy || loading || !!loadError || !!chosen || !available}
             aria-pressed={(chosen?.bucket || selected) === b}
             className={(chosen?.bucket || selected) === b ? 'selected' : ''}
             onClick={() => setSelected(b)}
@@ -1031,7 +1138,9 @@ function Prediction({ match, balls, session, requireAuth, predictions, reload, t
       </div>
       <button
         className="button button-dark prediction-submit"
-        disabled={busy || !!chosen || !available || (!!session && !selected)}
+        disabled={
+          busy || loading || !!loadError || !!chosen || !available || (!!session && !selected)
+        }
         onClick={submit}
       >
         {busy ? <LoaderCircle size={16} className="spin" /> : chosen ? <Check size={16} /> : null}
@@ -1044,6 +1153,12 @@ function Prediction({ match, balls, session, requireAuth, predictions, reload, t
               : 'Lock my prediction'}
         {!chosen && !busy && available && <ArrowRight size={15} />}
       </button>
+      {loadError && <ResourceNotice error={loadError} retry={reload} />}
+      {loading && (
+        <span className="prediction-loading" role="status">
+          Checking your picks…
+        </span>
+      )}
       {error && (
         <p className="form-error" role="alert">
           {error}
@@ -1062,13 +1177,39 @@ function Prediction({ match, balls, session, requireAuth, predictions, reload, t
           aria-label="Adjacent buckets earn 3 points; the opposite bucket earns 0"
         />
       </div>
+      {session && (
+        <div className="prediction-history" aria-label="Your recent predictions">
+          <div className="prediction-history-heading">
+            <strong>Your recent calls</strong>
+            <span>{predictions.reduce((total, p) => total + (p.points || 0), 0)} pts</span>
+          </div>
+          {predictions.length ? (
+            predictions.slice(0, 4).map((p) => (
+              <div className="prediction-history-row" key={p.id}>
+                <span>
+                  Inn {p.innings} · Over {p.over}
+                  <small>
+                    {p.bucket.replace('-', '–')} runs
+                    {p.actualRuns != null ? ` · Actual: ${p.actualRuns}` : ''}
+                  </small>
+                </span>
+                <span className={`prediction-result ${p.status || 'pending'}`}>
+                  {p.cancelled ? 'Not played' : p.points === null ? 'Pending' : `+${p.points} pts`}
+                </span>
+              </div>
+            ))
+          ) : (
+            <p>Make your first call above.</p>
+          )}
+        </div>
+      )}
       <div className="prediction-lock">
         <Clock3 size={12} /> Locks on the first delivery of the over
       </div>
     </section>
   );
 }
-function Chat({ messages, session, requireAuth }) {
+function Chat({ messages, session, requireAuth, historyError, retry, onPosted }) {
   const [text, setText] = useState(''),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('');
@@ -1088,7 +1229,8 @@ function Chat({ messages, session, requireAuth }) {
     setBusy(true);
     setError('');
     try {
-      await api(`${apiRoot}/chat`, { token: session.token, body: { text } });
+      const { message } = await api(`${apiRoot}/chat`, { token: session.token, body: { text } });
+      onPosted?.(message);
       setText('');
     } catch (e) {
       setError(e.message);
@@ -1108,6 +1250,7 @@ function Chat({ messages, session, requireAuth }) {
         </span>
       </div>
       <p className="chat-subtitle">Different jerseys. Same love for the game.</p>
+      {historyError && <ResourceNotice error={historyError} retry={retry} />}
       <div
         className="chat-scroll"
         ref={scroll}
@@ -1204,6 +1347,7 @@ function Ask({ session, requireAuth, enabled }) {
     [busy, setBusy] = useState(false),
     [error, setError] = useState('');
   const ask = async (q) => {
+    if (busy) return;
     if (!session) {
       requireAuth();
       return;
@@ -1328,6 +1472,7 @@ function AuthModal({ mode, setMode, close, onSuccess }) {
   }, []);
   const submit = async (e) => {
     e.preventDefault();
+    if (busy) return;
     setBusy(true);
     setError('');
     try {

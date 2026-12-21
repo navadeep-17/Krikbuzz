@@ -1,17 +1,28 @@
-const CACHE = 'krikbuzz-shell-v1';
+const CACHE = 'krikbuzz-shell-v2';
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE).then((cache) => cache.addAll(['/', '/favicon.svg', '/manifest.json'])),
+    (async () => {
+      const response = await fetch('/precache-manifest.json', { cache: 'no-store' });
+      if (!response.ok) throw Error('Offline manifest unavailable');
+      const { assets } = await response.json();
+      const cache = await caches.open(CACHE);
+      await cache.addAll(assets);
+      await self.skipWaiting();
+    })(),
   );
-  self.skipWaiting();
 });
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches
-      .keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))),
+    (async () => {
+      const keys = await caches.keys();
+      await Promise.all(
+        keys
+          .filter((key) => key.startsWith('krikbuzz-shell-') && key !== CACHE)
+          .map((key) => caches.delete(key)),
+      );
+      await self.clients.claim();
+    })(),
   );
-  self.clients.claim();
 });
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
@@ -23,21 +34,20 @@ self.addEventListener('fetch', (event) => {
   )
     return;
   event.respondWith(
-    fetch(event.request)
-      .then((response) => {
-        if (response.ok) {
-          const copy = response.clone();
-          caches.open(CACHE).then((cache) => cache.put(event.request, copy));
-        }
-        return response;
-      })
-      .catch(() =>
-        caches
-          .match(event.request)
-          .then(
-            (cached) =>
-              cached || (event.request.mode === 'navigate' ? caches.match('/') : Response.error()),
-          ),
-      ),
+    (async () => {
+      const cache = await caches.open(CACHE);
+      try {
+        const response = await fetch(event.request);
+        if (response.ok) await cache.put(event.request, response.clone());
+        if (response.ok || event.request.mode !== 'navigate') return response;
+        return (await cache.match('/')) || response;
+      } catch {
+        return (
+          (await cache.match(event.request)) ||
+          (event.request.mode === 'navigate' ? await cache.match('/') : null) ||
+          Response.error()
+        );
+      }
+    })(),
   );
 });

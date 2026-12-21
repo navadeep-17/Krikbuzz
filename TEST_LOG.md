@@ -4,7 +4,7 @@
 
 Environment: Node v26.15.0, npm 11.21.3, macOS. Production image targets Node 24. Docker/PostgreSQL/Redis executables are not installed locally. Default tests use PostgreSQL compiled to WASM through PGlite, with the production schema and bound SQL queries. This validates SQL and behavior but does not substitute for a real multi-connection PostgreSQL/Redis run.
 
-### Executed successfully
+### Initial milestone results
 
 - `npm ci` / dependency installation: no vulnerabilities reported at install time.
 - `npm run build`: production Vite build succeeds, self-hosted fonts included.
@@ -35,3 +35,14 @@ The test suite covers:
 - Production uptime monitoring, billing and backups through 31 January 2027: pending owner-approved Railway provisioning.
 
 Record subsequent actual outcomes here. Do not mark pending checks as passed merely because their configuration or code exists.
+
+## Follow-up improvement pass — 21 December 2026
+
+- `npm test`: **22 tests passed**, including additional recovery/provider/prediction checks and client API transport coverage.
+- `npm run build` and `npm run verify:build`: passed. The generated offline manifest covers **13 assets**, including the HTML entrypoint, JavaScript, CSS and fonts. This checks artifact coverage; browser offline reload remains a separate acceptance check.
+- Updated `npm run test:load`: **50 clients**, **10 intentionally disconnected/reconnected**, six deliveries per fan, every ball received by every fan, all caught up; **5 ms max live latency and 5 ms p95** on this machine. Replay latency is excluded from live-latency statistics.
+- `npm run check:live`: passed. The stored demo cursor advanced from **788 to 789** and readiness reported fresh deliveries. This local preview uses embedded PostgreSQL without Redis or an AI key.
+
+New assertions cover durable AI jobs after restart, stale lease-owner protection, early all-out cancellation, persisted summaries, next-innings prediction windows, one-time replica bootstrap, request coalescing, bounded concurrency, daily budgets and UTC rollover, validation before caching, real abort deadlines, protected diagnostics, stale-demo readiness and client timeout/error handling.
+
+CI now also starts the full Compose stack and runs readiness plus reconnect/load smoke checks. Real Redis atomic-budget and cross-replica checks remain conditional on `TEST_REDIS_URL`. The workflow is configured, not claimed to have run. The outstanding credential, Docker, browser and production checks above still apply.

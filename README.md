@@ -72,15 +72,17 @@ All routes use JSON. Mutations require `Authorization: Bearer <token>` except si
 | POST   | `/api/matches/:id/ask`               | `{question}` → `{answer,source,asOfSeq,innings}`                     |
 | POST   | `/api/matches/:id/simulate`          | Admin only; advances one random delivery                             |
 
+Operational routes: `/api/readiness` checks demo freshness and Redis separately from the exact `/api/health` contract; `/api/admin/diagnostics` exposes protected AI budget/job counters to admins. `npm run check:live` verifies freshness and sequence advancement without creating traffic or model calls.
+
 Additional routes: `/api/auth/me`, `/api/auth/logout`, `/api/status`, `/api/matches/:id`, `/api/matches/:id/chat` (GET history), `/api/matches/:id/predictions` (GET own predictions, authenticated), `/api/matches/:id/summaries`.
 
 A ball includes `seq`, `innings`, `over` (1-based), `label` (`0.1`, `0.1wd`), `runs` (total delivery runs), `extra`, `wicket`, `legal`, `batter`, `bowler`, `overComplete`, `inningsComplete`, `state`, `commentary`, `commentarySource`, and `createdAt`. `state.legalBalls` is the source of overs and run rate; extras never advance it.
 
-WebSocket control messages: `connected`, `commentary` (patch by seq), `chat`, `leaderboard` (invalidation) and `summary`. Only `ball` messages advance the client's cursor. Consumers must ignore unknown event types. No token is needed for this read-only socket; all chat and prediction writes go through authenticated HTTP routes.
+WebSocket control messages: `connected`, `commentary` (patch by seq), `chat`, `leaderboard` (invalidation) and `summary` and `replay_complete`. Replayed balls carry `replay:true`; only `ball` messages advance the client's cursor. Consumers must ignore unknown event types. No token is needed for this read-only socket; all chat and prediction writes go through authenticated HTTP routes.
 
 ## Predictions
 
-Fans may select the **next unopened over**. The current over locks on its first delivery, including a wide or no-ball. Once that happens, the following over opens for predictions. Over numbers run from 1 to 20; innings identifiers increase across the looping demo. A unique database constraint enforces one prediction per user/match/innings/over. Match-row locking serializes predictions with deliveries, eliminating boundary races. Points settle after a completed over, including a partial final over at all-out: 10 for the right bucket, 3 for an adjacent bucket, 0 otherwise.
+Fans may select the **next unopened over**. The current over locks on its first delivery, including a wide or no-ball. Once that happens, the following over opens for predictions. Over numbers run from 1 to 20; innings identifiers increase across the looping demo. A unique database constraint enforces one prediction per user/match/innings/over. Match-row locking serializes predictions with deliveries, eliminating boundary races. The API publishes a shared `state.predictionWindow`, so the client never guesses which over is open. The next innings’ first over opens as soon as the final over starts. Picks for overs that never happen after an early all-out are marked `cancelled`, with no points awarded; recent picks and their actual runs/results appear in the UI. Points settle in one set-based SQL update after a completed over, including a partial final over at all-out: 10 for the right bucket, 3 for an adjacent bucket, 0 otherwise.
 
 ## AI behavior and configuration
 
@@ -96,7 +98,8 @@ To switch to Groq, set `AI_PROVIDER=groq`, `AI_API_KEY` and an available Groq `A
 - **Ask the match:** the LLM classifies the question into a supported intent. Application code computes all numbers from a fresh stored snapshot, never from model-generated statistics. Unknown intents and unsupported questions get a refusal. During an outage a conservative local intent matcher answers supported questions or refuses. Answers are labeled with their exact sequence snapshot.
 - **Moderation:** a local abuse guard runs first, then real AI moderation. Only a validated boolean decision allows posting. Provider failures return 503; disallowed content returns 422. The exact sliding rate limit is enforced in PostgreSQL after moderation and a user-row lock.
 - **Innings summary:** the LLM selects three distinct highlights from factually computed candidates. Invalid selections fall back to three stored-data highlights.
-- **Cost controls:** 10-minute bounded caches for commentary outcome classes, moderation text and question intents; commentary concurrency capped at four; at most two provider attempts with a per-attempt 2.5-second timeout; a 15-second circuit breaker; per-user Ask limits. No external AI calls occur in automated tests. AI outages do not affect delivery storage or WebSocket broadcasting.
+- **Durable AI work:** commentary and summary jobs are inserted in the ball transaction. Workers claim them with `FOR UPDATE SKIP LOCKED`, expiring leases and ownership checks. Interrupted jobs can be reclaimed without overwriting a newer result. Provider fallbacks retry with backoff up to five job attempts; factual commentary and summaries remain available immediately.
+- **Cost controls:** six-hour caches for commentary outcome classes and 10-minute caches for moderation text/question intents; identical concurrent requests share one provider call. `AI_MAX_CONCURRENT=8` bounds requests per process and `AI_DAILY_REQUEST_LIMIT=5000` caps actual attempts across replicas through Redis. Cached requests do not consume budget. Preview without Redis uses a process-local counter. At most two provider attempts use a 2.5-second deadline, followed by a 15-second circuit breaker. Invalid schemas are never cached. No external AI calls occur in automated tests.
 
 ## Verification
 
@@ -104,8 +107,10 @@ To switch to Groq, set `AI_PROVIDER=groq`, `AI_API_KEY` and an available Groq `A
 npm ci
 npm test
 npm run build
+npm run verify:build
 # Against an already running server, optionally BASE_URL=https://your-live-domain:
 npm run test:load
+npm run check:live
 ```
 
 Tests use isolated embedded PostgreSQL by default. To verify real PostgreSQL/Redis, supply a **dedicated disposable test database**, because the integration test truncates its tables:
@@ -115,7 +120,7 @@ TEST_DATABASE_URL=postgres://user:password@localhost:5432/krikbuzz_test \
 TEST_REDIS_URL=redis://localhost:6379 npm test
 ```
 
-CI provisions PostgreSQL 17 and Redis 7, runs the same tests (including a conditional two-instance pub/sub check), builds the frontend and Docker image. See [TEST_LOG.md](TEST_LOG.md) for what has actually run locally and what remains unverified.
+CI provisions PostgreSQL 17 and Redis 7, runs the same tests (including conditional two-instance pub/sub and shared-budget checks), builds the frontend, verifies offline asset coverage, and starts the complete Docker Compose stack for readiness and 50-client reconnect smoke tests. See [TEST_LOG.md](TEST_LOG.md) for what has actually run locally and what remains unverified.
 
 ## Feature status
 
@@ -130,7 +135,7 @@ CI provisions PostgreSQL 17 and Redis 7, runs the same tests (including a condit
 | M7 UX                | Responsive layout, loading/empty/error states, form labels, native modal focus trap, keyboard controls, reduced motion |
 | G1 Two instances     | Redis pub/sub, DB-coordinated simulator; real two-instance execution pending CI/deployment                             |
 | G2 Summary           | Three grounded highlights selected with AI, fallback on provider errors                                                |
-| Offline/PWA          | Install manifest, cached app shell/assets, saved latest score with offline indicator                                   |
+| Offline/PWA          | Install manifest, complete build-generated asset precache, saved score with offline indicator                          |
 | Wicket alerts        | Browser notifications while the app is running, with explicit permission; not server Web Push                          |
 | Voice Ask            | Speech input on supported browsers; browser permission required                                                        |
 
