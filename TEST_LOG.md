@@ -25,10 +25,10 @@ The test suite covers:
 10. All-out in a partial final over.
 11. Innings rollover, persistent global sequence, restart continuation and autonomous simulator ticks while AI is unavailable.
 
-### Not yet executed
+### Outstanding at the initial milestone (superseded where noted below)
 
 - Docker Compose startup, Docker image build and Node 24 runtime check: Docker unavailable locally; CI is configured to run image build.
-- Real PostgreSQL multi-connection contention and Redis pub/sub across two app instances: conditional integration path is implemented; CI services are configured but CI has not been run yet.
+- Real PostgreSQL multi-connection contention and Redis pub/sub across two app instances: conditional integration path is implemented; subsequently passed in GitHub Actions run 50803656844.
 - Real Gemini provider/model/quota behavior: no key supplied. Production startup rejects absent provider configuration.
 - Desktop/mobile visual inspection and browser interaction checks: browser automation host unavailable. Client build passes; visual verification remains required.
 - Public-link 50-client latency test, incognito acceptance and offline/notification/voice browser checks: pending deployment.
@@ -45,8 +45,21 @@ Record subsequent actual outcomes here. Do not mark pending checks as passed mer
 
 New assertions cover durable AI jobs after restart, stale lease-owner protection, early all-out cancellation, persisted summaries, next-innings prediction windows, one-time replica bootstrap, request coalescing, bounded concurrency, daily budgets and UTC rollover, validation before caching, real abort deadlines, protected diagnostics, stale-demo readiness and client timeout/error handling.
 
-CI now also starts the full Compose stack and runs readiness plus reconnect/load smoke checks. Real Redis atomic-budget and cross-replica checks remain conditional on `TEST_REDIS_URL`. The workflow is configured, not claimed to have run. The outstanding credential, Docker, browser and production checks above still apply.
+CI now also starts the full Compose stack and runs readiness plus reconnect/load smoke checks. Real Redis atomic-budget and cross-replica checks remain conditional on `TEST_REDIS_URL`. This workflow subsequently passed in run 50803656844. The later production-hardening workflow adds new fault scenarios whose GitHub execution is still pending.
 
 ## Grounding and accessibility pass — 21 December 2026
 
 Added regression coverage for unrelated/out-of-scope questions containing cricket keywords and for reconciliation of batter runs plus extras with the total. Commentary no longer asserts unrecorded shot placement or timing. The scorecard shows wide/no-ball totals; older stored innings retain unclassified historical extras. Tabs support arrow keys/Home/End and roving focus, plus a skip-to-content link. Browser verification remains pending.
+
+## Production-hardening milestone evidence
+
+Public repository: [navadeep-17/Krikbuzz](https://github.com/navadeep-17/Krikbuzz).
+Verified GitHub Actions [run 50803656844](https://github.com/navadeep-17/Krikbuzz/actions/runs/50803656844) for commit `58c19a0a3ad7323cd6f8f78604efea69e20fd333`: both jobs succeeded. The test job log records 25 passing tests; the Compose smoke log records 50 clients, 10 reconnects, every ball received, five deliveries per fan and 5 ms maximum/p95 live latency. This supersedes earlier notes that these checks had not run. Those earlier load metrics excluded server-marked replay and are not evidence for the newly strengthened latency rule.
+
+New local verification: 32 backend tests and four Playwright desktop/mobile scenarios passed during implementation. Browser coverage includes signup/logout, predictions, chat moderation, actual socket closure/replay and offline reload. The new CI includes a 120-second load run, Compose application/Redis fault recovery and browser artifacts. These new CI jobs have not yet been run on GitHub; do not confuse them with the successful previous run.
+
+See [storage analysis](docs/STORAGE.md), [security review](docs/SECURITY.md) and [provider/deployment verification checklist](docs/VERIFICATION.md). Real Gemini integration and Railway rollout remain pending credentials and resource approval.
+
+Final local extended-load result for this milestone: 120 seconds, 50 clients, ten concurrently reconnecting clients, sequences 4133–4180, 47 deliveries per fan, every delivery received by every fan and all caught up. Maximum measured continuously-connected delivery latency was 8 ms, p95 6 ms. This measurement includes replay-marked deliveries generated while that client was connected; it excludes only deliveries generated before the client's current connection opened. Same-machine clocks and embedded PostgreSQL apply. Final backend suite: 32/32 passed; browser suite: 4/4 passed, including login after logout; build, offline verification and formatting passed.
+
+Not executed locally: the new Docker Redis/app fault scenario (Docker executable absent), the 1.4-million-row real PostgreSQL benchmark, new GitHub CI jobs, genuine Gemini calls and Railway acceptance. The 100,000-row embedded benchmark is recorded separately and extrapolation is explicitly labeled.

@@ -27,3 +27,7 @@ The primary provider is Gemini, configured server-side through environment varia
 ## Follow-up reliability improvements — 21 December 2026
 
 Further AI coding assistance added durable leased commentary/summary work, stale-owner protection, bounded job retries, single-flight requests, validated caches and a shared Redis daily request budget. Automated tests cover interrupted work, stale worker ownership, provider deadlines, invalid schemas, concurrency and budget exhaustion. Real model validation remains pending credentials. Development also added prediction cancellation/history, a shared prediction window, complete offline asset precaching, readiness diagnostics and reconnect load checks.
+
+## Production engineering milestone
+
+AI coding assistance implemented streamed replay, load-test latency classification, restart/fault test harnesses, stored-data analytics, bounded admission controls, retention and frontend module extraction. Playwright uses an explicitly test-only AI adapter. Public GitHub Actions evidence was retrieved from run 50803656844 and its logs rather than inferred. No real Gemini results or paid deployment outcomes are claimed.

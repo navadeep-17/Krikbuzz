@@ -4,7 +4,7 @@
 
 Built with React 19, Node 24, Express, native WebSockets (`ws`), PostgreSQL and Redis. The frontend and backend share one service and one origin to keep hosting and operational costs down. Gemini is the primary AI provider; Groq and other OpenAI-compatible providers are configurable.
 
-> Local implementation is complete. No public repository or production service has been created yet. Real Gemini verification and Railway deployment require credentials. No paid resources have been provisioned.
+> Local implementation is complete. The public repository is https://github.com/navadeep-17/Krikbuzz. No production service has been provisioned. Real Gemini verification and Railway deployment require credentials. No paid resources have been provisioned.
 
 ## Run locally with Docker Compose
 
@@ -150,3 +150,16 @@ Suggested submission description (three lines):
 > PostgreSQL transactions protect match and prediction correctness, Redis connects replicas, and Docker Compose plus contract tests make it reproducible.
 
 The Git history contains real milestone commits from this build. No dates are fabricated. Continue making genuine improvements across the remaining days. The submission's authorship checkbox must be answered honestly: this implementation was produced with AI coding assistance. See [AI_USAGE.md](AI_USAGE.md).
+
+## Production-hardening milestone evidence
+
+Public repository: [navadeep-17/Krikbuzz](https://github.com/navadeep-17/Krikbuzz).
+Verified GitHub Actions [run 50803656844](https://github.com/navadeep-17/Krikbuzz/actions/runs/50803656844) for commit `58c19a0a3ad7323cd6f8f78604efea69e20fd333`: both jobs succeeded. The test job log records 25 passing tests; the Compose smoke log records 50 clients, 10 reconnects, every ball received, five deliveries per fan and 5 ms maximum/p95 live latency. This supersedes earlier notes that these checks had not run. Those earlier load metrics excluded server-marked replay and are not evidence for the newly strengthened latency rule.
+
+New local verification: 32 backend tests and four Playwright desktop/mobile scenarios passed during implementation. Browser coverage includes signup/logout, predictions, chat moderation, actual socket closure/replay and offline reload. The new CI includes a 120-second load run, Compose application/Redis fault recovery and browser artifacts. These new CI jobs have not yet been run on GitHub; do not confuse them with the successful previous run.
+
+See [storage analysis](docs/STORAGE.md), [security review](docs/SECURITY.md) and [provider/deployment verification checklist](docs/VERIFICATION.md). Real Gemini integration and Railway rollout remain pending credentials and resource approval.
+
+Additional Ask examples: “Rohit Sharma strike rate”, “Pat Cummins economy”, “How many extras?”, “Highest-scoring over”, “Summarize the last 6 deliveries”, and “What is the score in the previous innings?”. Named-player and historical answers use recorded snapshots; unsupported players/scopes are refused. Recent analysis is bounded to 30 deliveries.
+
+New engineering commands: `npm run test:browser`, `npm run test:load:extended`, `npm run bench:storage`. Run `ALLOW_COMPOSE_FAULTS=true npm run test:resilience` only against a disposable Compose stack; it deliberately restarts the app and Redis.

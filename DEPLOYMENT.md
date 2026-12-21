@@ -2,7 +2,7 @@
 
 ## Current gate
 
-No Railway project, database, Redis service or public domain has been created by this build. **Do not provision paid resources until the owner approves a concrete Railway plan.** The owner will provide deployment access and the Gemini API key. Never paste secrets into Git commits or client configuration.
+The public repository is https://github.com/navadeep-17/Krikbuzz. No Railway project, database, Redis service or public app domain has been provisioned. **Do not provision paid resources until the owner approves a concrete Railway plan.** The owner will provide deployment access and the Gemini API key. Never paste secrets into Git commits or client configuration.
 
 The Dockerfile, `railway.json`, Compose definition and CI workflow are ready for review. Local Docker execution is pending because Docker is not installed in the development environment. Run CI before deploying; confirm the configured model is available with the real key.
 
@@ -117,3 +117,12 @@ FROM retry r WHERE j.match_id = r.match_id AND j.seq = r.seq AND j.kind = r.kind
 ```
 
 Review `/api/admin/diagnostics` between batches. The daily API budget remains in Redis across app restarts and is shared by replicas; it resets on the next UTC day. A local preview without Redis reports its weaker process-local scope explicitly.
+
+## Production-hardening milestone evidence
+
+Public repository: [navadeep-17/Krikbuzz](https://github.com/navadeep-17/Krikbuzz).
+Verified GitHub Actions [run 50803656844](https://github.com/navadeep-17/Krikbuzz/actions/runs/50803656844) for commit `58c19a0a3ad7323cd6f8f78604efea69e20fd333`: both jobs succeeded. The test job log records 25 passing tests; the Compose smoke log records 50 clients, 10 reconnects, every ball received, five deliveries per fan and 5 ms maximum/p95 live latency. This supersedes earlier notes that these checks had not run. Those earlier load metrics excluded server-marked replay and are not evidence for the newly strengthened latency rule.
+
+New local verification: 32 backend tests and four Playwright desktop/mobile scenarios passed during implementation. Browser coverage includes signup/logout, predictions, chat moderation, actual socket closure/replay and offline reload. The new CI includes a 120-second load run, Compose application/Redis fault recovery and browser artifacts. These new CI jobs have not yet been run on GitHub; do not confuse them with the successful previous run.
+
+See [storage analysis](docs/STORAGE.md), [security review](docs/SECURITY.md) and [provider/deployment verification checklist](docs/VERIFICATION.md). Real Gemini integration and Railway rollout remain pending credentials and resource approval.
