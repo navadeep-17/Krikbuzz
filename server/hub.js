@@ -1,0 +1,78 @@
+import { WebSocketServer, WebSocket } from 'ws';
+import { createClient } from 'redis';
+export async function createHub(server, db, redisURL) {
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 });
+  let pub, sub;
+  const safeSend = (ws, message) => {
+    if (ws.readyState !== WebSocket.OPEN) return;
+    if (ws.bufferedAmount > 1024 * 1024) { ws.close(1013, 'Slow connection. Reconnect with your last sequence.'); return; }
+    ws.send(JSON.stringify(message));
+  };
+  async function pump(ws) {
+    if (ws.pumping || ws.readyState !== WebSocket.OPEN) return;
+    ws.pumping = true;
+    try {
+      do {
+        ws.dirty = false;
+        let rows;
+        do {
+          ({ rows } = await db.query('SELECT payload FROM balls WHERE match_id=$1 AND seq>$2 ORDER BY seq LIMIT 500', [ws.matchId, ws.seq]));
+          for (const { payload } of rows) { safeSend(ws, payload); ws.seq = payload.seq; }
+        } while (rows.length === 500 && ws.readyState === WebSocket.OPEN);
+      } while (ws.dirty && ws.readyState === WebSocket.OPEN);
+    } catch { ws.close(1011, 'Replay unavailable. Please reconnect.'); }
+    finally { ws.pumping = false; }
+  }
+  function broadcast(matchId, message) {
+    for (const ws of wss.clients) {
+      if (ws.matchId !== matchId) continue;
+      if (message.type === 'ball') {
+        if (message.seq <= ws.seq) continue;
+        if (!ws.pumping && message.seq === ws.seq + 1) { safeSend(ws, message); ws.seq = message.seq; }
+        else { ws.dirty = true; void pump(ws); }
+      } else safeSend(ws, message);
+    }
+  }
+  if (redisURL) {
+    pub = createClient({ url: redisURL }); sub = pub.duplicate();
+    pub.on('error', () => console.error('Redis publisher unavailable; ball recovery uses PostgreSQL.'));
+    sub.on('error', () => console.error('Redis subscriber unavailable; ball recovery uses PostgreSQL.'));
+    await Promise.all([pub.connect(), sub.connect()]);
+    await sub.subscribe('krikbuzz:events', raw => { try { const { matchId, message } = JSON.parse(raw); broadcast(matchId, message); } catch {} });
+  }
+  const publish = async (matchId, message) => {
+    // Local delivery never waits for Redis. Duplicate events are harmless for balls.
+    broadcast(matchId, message);
+    if (pub?.isReady) { try { await pub.publish('krikbuzz:events', JSON.stringify({ matchId, message })); } catch {} }
+  };
+  server.on('upgrade', async (req, socket, head) => {
+    try {
+      const url = new URL(req.url, 'http://localhost');
+      if (url.pathname !== '/ws') { socket.destroy(); return; }
+      const matchId = url.searchParams.get('matchId') || 'demo';
+      const raw = url.searchParams.get('since') || '0'; const since = Number(raw);
+      const { rows } = await db.query('SELECT seq FROM matches WHERE id=$1', [matchId]);
+      if (!/^\d+$/.test(raw) || !Number.isSafeInteger(since) || !rows[0] || since > rows[0].seq || wss.clients.size >= 10000) { socket.write('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n'); socket.destroy(); return; }
+      if (socket.destroyed) return;
+      wss.handleUpgrade(req, socket, head, ws => {
+        ws.matchId = matchId; ws.seq = since; ws.alive = true;
+        ws.on('pong', () => { ws.alive = true; });
+        ws.on('error', () => {});
+        safeSend(ws, { type: 'connected', matchId, latestSeq: rows[0].seq });
+        void pump(ws);
+      });
+    } catch { socket.destroy(); }
+  });
+  // PostgreSQL is the durable event log. This heals lost pub/sub events and process crashes after commit.
+  const recovery = setInterval(async () => {
+    try {
+      const { rows } = await db.query('SELECT id,seq FROM matches');
+      for (const ws of wss.clients) if (rows.some(m => m.id === ws.matchId && m.seq > ws.seq)) { ws.dirty = true; void pump(ws); }
+    } catch {}
+  }, 500);
+  const heartbeat = setInterval(() => { for (const ws of wss.clients) { if (!ws.alive) { ws.terminate(); continue; } ws.alive = false; ws.ping(); } }, 20000);
+  recovery.unref(); heartbeat.unref();
+  return { publish, count: () => wss.clients.size, redis: pub,
+    async close() { clearInterval(recovery); clearInterval(heartbeat); for (const ws of wss.clients) ws.terminate(); await new Promise(r => wss.close(r)); await Promise.all([pub?.quit(), sub?.quit()]); }
+  };
+}
