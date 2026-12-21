@@ -87,3 +87,104 @@ test('AI outages preserve factual commentary and summaries; moderation fails clo
   await assert.rejects(ai.moderate('Nice shot'));
   assert.equal(await ai.moderate('kill yourself'), false);
 });
+test('identical concurrent requests share one call and concurrency stays bounded', async () => {
+  let release,
+    calls = 0;
+  const provider = createProvider({
+    key: 'test',
+    concurrency: 1,
+    request: async () => {
+      calls++;
+      await new Promise((resolve) => {
+        release = resolve;
+      });
+      return response({ allowed: true });
+    },
+  });
+  const requests = Array.from({ length: 20 }, () =>
+    provider.json('moderate', { text: 'Nice shot' }, 'same-message'),
+  );
+  await assert.rejects(
+    provider.json('moderate', { text: 'Different' }, 'different'),
+    /concurrency/,
+  );
+  await Promise.resolve();
+  assert.equal(calls, 1);
+  release();
+  const results = await Promise.all(requests);
+  assert.ok(results.every((r) => r.allowed));
+  assert.equal(provider.metrics().coalesced, 19);
+  assert.equal(provider.metrics().active, 0);
+});
+test('daily request budget caps real attempts and resets on the next UTC day', async () => {
+  let clock = 0,
+    calls = 0;
+  const provider = createProvider({
+    key: 'test',
+    dailyLimit: 1,
+    now: () => clock,
+    request: async () => {
+      calls++;
+      return response({ allowed: true });
+    },
+  });
+  await provider.json('moderate', {});
+  await assert.rejects(provider.json('moderate', {}), /budget/);
+  assert.equal(calls, 1);
+  clock = 86400000;
+  await provider.json('moderate', {});
+  assert.equal(calls, 2);
+  assert.equal(provider.metrics().dailyRequests, 1);
+});
+test('invalid model schemas are retried without poisoning the cache', async () => {
+  let calls = 0;
+  const provider = createProvider({
+    key: 'test',
+    request: async () => response(++calls === 1 ? { allowed: 'yes' } : { allowed: true }),
+  });
+  const options = { validate: (r) => typeof r?.allowed === 'boolean' };
+  assert.deepEqual(await provider.json('moderate', {}, 'validated', options), { allowed: true });
+  await provider.json('moderate', {}, 'validated', options);
+  assert.equal(calls, 2);
+});
+test('real request deadlines abort a stalled provider and allow a bounded fallback', async () => {
+  let calls = 0;
+  const provider = createProvider({
+    key: 'test',
+    timeout: 10,
+    request: async (_url, { signal }) => {
+      calls++;
+      return new Promise((_resolve, reject) =>
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true }),
+      );
+    },
+  });
+  const keepAlive = setTimeout(() => {}, 1000);
+  try {
+    await assert.rejects(provider.json('classify', {}));
+    assert.equal(calls, 2);
+    assert.equal(provider.metrics().active, 0);
+  } finally {
+    clearTimeout(keepAlive);
+  }
+});
+
+test('shared admission is reserved for each real attempt and fails closed before network use', async () => {
+  let reservations = 0,
+    requests = 0;
+  const provider = createProvider({
+    key: 'test',
+    budget: async () => {
+      if (++reservations > 1) throw Error('Shared budget exhausted');
+      return reservations;
+    },
+    request: async () => {
+      requests++;
+      return response({ allowed: true });
+    },
+  });
+  await provider.json('moderate', {});
+  await assert.rejects(provider.json('moderate', {}), /Shared budget/);
+  assert.equal(requests, 1);
+  assert.equal(provider.metrics().budgetScope, 'shared-redis');
+});

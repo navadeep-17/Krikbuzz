@@ -5,7 +5,13 @@ export async function openDB(url = process.env.DATABASE_URL) {
     throw new Error(
       'DATABASE_URL is required. Start PostgreSQL with docker compose up -d postgres redis.',
     );
-  const pool = new pg.Pool({ connectionString: url, max: 12 });
+  const pool = new pg.Pool({
+    connectionString: url,
+    max: 12,
+    connectionTimeoutMillis: 3000,
+    statement_timeout: 3000,
+    query_timeout: 4000,
+  });
   const db = {
     query: (sql, args = []) => pool.query(sql, args),
     async transaction(fn) {

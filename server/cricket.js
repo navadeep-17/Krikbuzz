@@ -1,3 +1,4 @@
+import { predictionWindow } from '../shared/predictions.js';
 export const TEAMS = [
   {
     code: 'IND',
@@ -50,6 +51,10 @@ export function freshState(innings = 1) {
     bowlers: {},
     overRuns: 0,
     lastOver: null,
+    deliveryOver: 0,
+    overs: '0.0',
+    runRate: 0,
+    predictionWindow: { innings, over: 1 },
   };
 }
 export function overs(legalBalls) {
@@ -98,6 +103,8 @@ export function delivery(state, outcome, seq) {
     s.overRuns = 0;
     [s.striker, s.nonStriker] = [s.nonStriker, s.striker];
   }
+  s.deliveryOver = over;
+  s.predictionWindow = predictionWindow(s);
   s.overs = overs(s.legalBalls);
   s.runRate = s.legalBalls ? Number(((s.runs * 6) / s.legalBalls).toFixed(2)) : 0;
   const ball = {

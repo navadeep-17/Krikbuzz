@@ -30,3 +30,19 @@ CREATE TABLE IF NOT EXISTS summaries (
   match_id TEXT NOT NULL REFERENCES matches(id), innings INTEGER NOT NULL,
   payload JSONB NOT NULL, PRIMARY KEY(match_id,innings)
 );
+ALTER TABLE predictions ADD COLUMN IF NOT EXISTS cancelled BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE predictions ADD COLUMN IF NOT EXISTS actual_runs INTEGER;
+CREATE TABLE IF NOT EXISTS ai_jobs (
+  match_id TEXT NOT NULL,
+  seq INTEGER NOT NULL,
+  kind TEXT NOT NULL CHECK(kind IN ('commentary','summary')),
+  status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','running','done','failed')),
+  attempts INTEGER NOT NULL DEFAULT 0,
+  available_at BIGINT NOT NULL DEFAULT 0,
+  lease_until BIGINT NOT NULL DEFAULT 0,
+  owner TEXT,
+  PRIMARY KEY(match_id,seq,kind),
+  FOREIGN KEY(match_id,seq) REFERENCES balls(match_id,seq) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS ai_jobs_ready ON ai_jobs(status,available_at,lease_until);
+ALTER TABLE matches ADD COLUMN IF NOT EXISTS bootstrap_started BOOLEAN NOT NULL DEFAULT FALSE;

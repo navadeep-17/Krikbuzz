@@ -5,13 +5,33 @@ export async function createHub(server, db, redisURL) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 });
   let pub, sub;
   const origin = randomUUID();
-  const safeSend = (ws, message) => {
-    if (ws.readyState !== WebSocket.OPEN) return;
+  const reads = new Map();
+  function replayBatch(matchId, seq) {
+    const key = `${matchId}:${seq}`;
+    if (reads.has(key)) return reads.get(key);
+    const read = db
+      .query('SELECT payload FROM balls WHERE match_id=$1 AND seq>$2 ORDER BY seq LIMIT 500', [
+        matchId,
+        seq,
+      ])
+      .then(({ rows }) =>
+        rows.map(({ payload }) => ({
+          payload,
+          encoded: JSON.stringify({ ...payload, replay: true }),
+        })),
+      );
+    reads.set(key, read);
+    void read.finally(() => reads.delete(key)).catch(() => {});
+    return read;
+  }
+  const safeSend = (ws, message, encoded) => {
+    if (ws.readyState !== WebSocket.OPEN) return false;
     if (ws.bufferedAmount > 1024 * 1024) {
       ws.close(1013, 'Slow connection. Reconnect with your last sequence.');
-      return;
+      return false;
     }
-    ws.send(JSON.stringify(message));
+    ws.send(encoded || JSON.stringify(message));
+    return true;
   };
   async function pump(ws) {
     if (ws.pumping || ws.readyState !== WebSocket.OPEN) return;
@@ -21,16 +41,14 @@ export async function createHub(server, db, redisURL) {
         ws.dirty = false;
         let rows;
         do {
-          ({ rows } = await db.query(
-            'SELECT payload FROM balls WHERE match_id=$1 AND seq>$2 ORDER BY seq LIMIT 500',
-            [ws.matchId, ws.seq],
-          ));
-          for (const { payload } of rows) {
-            safeSend(ws, payload);
+          rows = await replayBatch(ws.matchId, ws.seq);
+          for (const { payload, encoded } of rows) {
+            if (!safeSend(ws, payload, encoded)) return;
             ws.seq = payload.seq;
           }
         } while (rows.length === 500 && ws.readyState === WebSocket.OPEN);
       } while (ws.dirty && ws.readyState === WebSocket.OPEN);
+      safeSend(ws, { type: 'replay_complete', seq: ws.seq });
     } catch {
       ws.close(1011, 'Replay unavailable. Please reconnect.');
     } finally {
@@ -38,18 +56,18 @@ export async function createHub(server, db, redisURL) {
     }
   }
   function broadcast(matchId, message) {
+    const encoded = JSON.stringify(message);
     for (const ws of wss.clients) {
       if (ws.matchId !== matchId) continue;
       if (message.type === 'ball') {
         if (message.seq <= ws.seq) continue;
         if (!ws.pumping && message.seq === ws.seq + 1) {
-          safeSend(ws, message);
-          ws.seq = message.seq;
+          if (safeSend(ws, message, encoded)) ws.seq = message.seq;
         } else {
           ws.dirty = true;
           void pump(ws);
         }
-      } else safeSend(ws, message);
+      } else safeSend(ws, message, encoded);
     }
   }
   if (redisURL) {
@@ -120,7 +138,10 @@ export async function createHub(server, db, redisURL) {
     }
   });
   // PostgreSQL is the durable event log. This heals lost pub/sub events and process crashes after commit.
+  let recovering = false;
   const recovery = setInterval(async () => {
+    if (recovering) return;
+    recovering = true;
     try {
       const { rows } = await db.query('SELECT id,seq FROM matches');
       for (const ws of wss.clients)
@@ -128,7 +149,10 @@ export async function createHub(server, db, redisURL) {
           ws.dirty = true;
           void pump(ws);
         }
-    } catch {}
+    } catch {
+    } finally {
+      recovering = false;
+    }
   }, 500);
   const heartbeat = setInterval(() => {
     for (const ws of wss.clients) {

@@ -1,3 +1,4 @@
+import { createRedisBudget } from '../server/ai-budget.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -64,6 +65,12 @@ test('API contract, roles, prediction races, chat, grounding, replay and 50-clie
   assert.equal((await call('/api/matches/demo/simulate', {})).status, 401);
   assert.equal((await call('/api/matches/demo/simulate', {}, token)).status, 403);
   assert.equal((await call('/api/matches/nope/balls')).status, 404);
+  assert.equal((await call('/api/admin/diagnostics', undefined, token)).status, 403);
+  assert.equal(
+    (await call('/api/matches/demo/predictions', { innings: -1, over: 1, bucket: '0-5' }, token))
+      .status,
+    400,
+  );
   assert.equal((await call('/api/matches/demo/balls?since=-1')).status, 400);
   assert.equal((await call('/api/matches')).matches[0].id, 'demo');
   const picks = await Promise.all([
@@ -177,6 +184,9 @@ test('API contract, roles, prediction races, chat, grounding, replay and 50-clie
     Array.from({ length: 10 }, (_, i) => i + 1),
   );
   if (process.env.TEST_REDIS_URL) {
+    const budget = createRedisBudget(runtime.hub.redis, { prefix: `ai:integration:${Date.now()}` });
+    const admissions = await Promise.allSettled([budget(1), budget(1), budget(1)]);
+    assert.equal(admissions.filter((r) => r.status === 'fulfilled').length, 1);
     const replica = await createApp({
       db,
       ai: mockAI,
@@ -219,4 +229,17 @@ test('API contract, roles, prediction races, chat, grounding, replay and 50-clie
   // Server-side role grant is honored; client-supplied role was ignored above.
   await db.query('UPDATE users SET role=$1 WHERE id=$2', ['admin', signup.user.id]);
   assert.equal((await call('/api/matches/demo/simulate', {}, token)).status, 200);
+  const diagnostics = await call('/api/admin/diagnostics', undefined, token);
+  assert.ok(diagnostics.ai.jobs);
+  const readiness = await call('/api/readiness');
+  assert.equal(readiness.status, 'ok');
+  assert.ok(readiness.demo.fresh);
+  await db.query(
+    "UPDATE balls SET payload=jsonb_set(payload,'{createdAt}',$1::jsonb) WHERE match_id='demo' AND seq=(SELECT seq FROM matches WHERE id='demo')",
+    [JSON.stringify(new Date(Date.now() - 60000).toISOString())],
+  );
+  const stale = await fetch(base + '/api/readiness');
+  assert.equal(stale.status, 503);
+  assert.equal((await stale.json()).demo.fresh, false);
+  assert.equal((await call('/api/health')).status, 'ok');
 });

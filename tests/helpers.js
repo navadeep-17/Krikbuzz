@@ -1,7 +1,7 @@
 import { PGlite } from '@electric-sql/pglite';
 import { migrate, openDB } from '../server/db.js';
-export async function testDB() {
-  if (process.env.TEST_DATABASE_URL) return openDB(process.env.TEST_DATABASE_URL);
+export async function testDB({ embedded = false } = {}) {
+  if (process.env.TEST_DATABASE_URL && !embedded) return openDB(process.env.TEST_DATABASE_URL);
   const pg = new PGlite();
   let queue = Promise.resolve();
   const serial = (fn) => {

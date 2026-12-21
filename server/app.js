@@ -1,3 +1,4 @@
+import { predictionWindow } from '../shared/predictions.js';
 import express from 'express';
 import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
@@ -6,20 +7,24 @@ import { existsSync } from 'node:fs';
 import { createHub } from './hub.js';
 import { createEngine } from './engine.js';
 import { createAI, fallbackIntent } from './ai.js';
+import { createProvider } from './provider.js';
+import { createRedisBudget } from './ai-budget.js';
 import { digest, hashPassword, verifyPassword, publicUser, issueSession } from './auth.js';
 import { TEAMS, overs } from './cricket.js';
-const fail = (status, message) => Object.assign(new Error(message), { status });
+const fail = (status, message) => Object.assign(new Error(message), { status, expose: true });
 const textInput = (value, min, max) =>
   typeof value === 'string' && value.trim().length >= min && value.trim().length <= max;
 export async function createApp({
   db,
-  ai = createAI(),
+  ai,
   redisURL = process.env.REDIS_URL,
   simulate = true,
   seedCount = 42,
   interval = Number(process.env.SIM_INTERVAL_MS || 2500),
   random,
 } = {}) {
+  if (!Number.isFinite(interval) || interval < 100)
+    throw new Error('SIM_INTERVAL_MS must be a number of at least 100 milliseconds.');
   const app = express();
   const server = createServer(app);
   app.disable('x-powered-by');
@@ -41,6 +46,9 @@ export async function createApp({
     next();
   });
   const hub = await createHub(server, db, redisURL);
+  ai ??= createAI({
+    provider: createProvider({ budget: redisURL ? createRedisBudget(hub.redis) : undefined }),
+  });
   const engine = createEngine(db, hub, ai, {
     interval: Math.max(100, Math.min(interval, 3000)),
     random,
@@ -89,7 +97,10 @@ export async function createApp({
     try {
       const {
         rows: [m],
-      } = await db.query('SELECT * FROM matches WHERE id=$1', [req.params.id]);
+      } = await db.query(
+        'SELECT m.*,b.over_no AS last_over FROM matches m LEFT JOIN balls b ON b.match_id=m.id AND b.seq=m.seq WHERE m.id=$1',
+        [req.params.id],
+      );
       if (!m) throw fail(404, 'Match not found');
       req.match = m;
       next();
@@ -105,6 +116,50 @@ export async function createApp({
       res.status(503).json({ status: 'unavailable' });
     }
   });
+  // Separate from the required liveness contract: this catches a stalled simulator.
+  app.get('/api/readiness', async (_req, res) => {
+    try {
+      const {
+        rows: [latest],
+      } = await db.query(
+        "SELECT m.seq,b.payload->>'createdAt' AS last_ball_at FROM matches m LEFT JOIN balls b ON b.match_id=m.id AND b.seq=m.seq WHERE m.id='demo'",
+      );
+      const age = latest?.last_ball_at
+        ? Math.max(0, Date.now() - Date.parse(latest.last_ball_at))
+        : null;
+      const fresh = latest?.seq > 0 && Number.isFinite(age) && age <= Math.max(7000, interval * 3);
+      const redisReady = !redisURL || !!hub.redis?.isReady;
+      const ok = fresh && redisReady;
+      res.status(ok ? 200 : 503).json({
+        status: ok ? 'ok' : 'degraded',
+        demo: { seq: latest?.seq || 0, lastBallAgeMs: age, fresh },
+        redis: { configured: !!redisURL, ready: redisReady },
+        ai: { configured: ai.enabled, circuitOpen: ai.metrics?.()?.circuitOpen || false },
+      });
+    } catch {
+      res.status(503).json({ status: 'unavailable' });
+    }
+  });
+  app.get(
+    '/api/admin/diagnostics',
+    auth,
+    (req, _res, next) =>
+      req.user.role === 'admin' ? next() : next(fail(403, 'Administrator access required.')),
+    async (_req, res) => {
+      const { rows } = await db.query(
+        'SELECT status,COUNT(*)::int AS count FROM ai_jobs GROUP BY status',
+      );
+      res.json({
+        connections: hub.count(),
+        ai: {
+          enabled: ai.enabled,
+          model: ai.model,
+          provider: ai.metrics?.(),
+          jobs: Object.fromEntries(rows.map((r) => [r.status, r.count])),
+        },
+      });
+    },
+  );
   app.get('/api/status', (_req, res) =>
     res.json({
       ai: { enabled: ai.enabled, model: ai.model },
@@ -179,6 +234,7 @@ export async function createApp({
       seq: m.seq,
       state: {
         ...m.state,
+        predictionWindow: predictionWindow(m.state, m.last_over || m.state.deliveryOver || 0),
         overs: overs(m.state.legalBalls),
         runRate: m.state.legalBalls
           ? Number(((m.state.runs * 6) / m.state.legalBalls).toFixed(2))
@@ -187,7 +243,9 @@ export async function createApp({
     };
   }
   app.get('/api/matches', async (_req, res) => {
-    const { rows } = await db.query('SELECT * FROM matches ORDER BY id');
+    const { rows } = await db.query(
+      'SELECT m.*,b.over_no AS last_over FROM matches m LEFT JOIN balls b ON b.match_id=m.id AND b.seq=m.seq ORDER BY m.id',
+    );
     res.json({ matches: rows.map(matchJSON) });
   });
   app.get('/api/matches/:id', match, (req, res) => res.json(matchJSON(req.match)));
@@ -205,7 +263,9 @@ export async function createApp({
   app.post('/api/matches/:id/predictions', auth, match, async (req, res) => {
     const { innings, over, bucket } = req.body || {};
     if (
-      !Number.isInteger(innings) ||
+      !Number.isSafeInteger(innings) ||
+      innings < 1 ||
+      innings > 2147483647 ||
       !Number.isInteger(over) ||
       over < 1 ||
       over > 20 ||
@@ -216,28 +276,14 @@ export async function createApp({
       const {
         rows: [m],
       } = await tx.query('SELECT * FROM matches WHERE id=$1 FOR UPDATE', [req.params.id]);
-      const ended = m.state.legalBalls >= 120 || m.state.wickets >= 10;
-      const currentInnings = ended ? m.state.innings + 1 : m.state.innings;
-      let nextOver = ended
-        ? 1
-        : Math.floor(m.state.legalBalls / 6) + (m.state.legalBalls % 6 === 0 ? 1 : 2);
-      if (!ended && m.state.legalBalls % 6 === 0) {
-        const {
-          rows: [extraStarted],
-        } = await tx.query(
-          'SELECT seq FROM balls WHERE match_id=$1 AND innings=$2 AND over_no=$3 LIMIT 1',
-          [req.params.id, currentInnings, nextOver],
-        );
-        if (extraStarted) nextOver++;
-      }
-      // An extra starts an over even though legalBalls has not changed.
       const {
-        rows: [started],
-      } = await tx.query(
-        'SELECT seq FROM balls WHERE match_id=$1 AND innings=$2 AND over_no=$3 LIMIT 1',
-        [req.params.id, innings, over],
-      );
-      if (started || innings !== currentInnings || over !== nextOver || over > 20)
+        rows: [last],
+      } = await tx.query('SELECT over_no FROM balls WHERE match_id=$1 AND seq=$2', [
+        req.params.id,
+        m.seq,
+      ]);
+      const window = predictionWindow(m.state, last?.over_no || 0);
+      if (innings !== window.innings || over !== window.over)
         throw fail(409, 'This over is locked. Predict the next available over.');
       const p = { id: randomUUID(), innings, over, bucket, points: null };
       try {
@@ -255,10 +301,15 @@ export async function createApp({
   });
   app.get('/api/matches/:id/predictions', auth, match, async (req, res) => {
     const { rows } = await db.query(
-      'SELECT id,innings,over_no AS over,bucket,points,actual FROM predictions WHERE match_id=$1 AND user_id=$2 ORDER BY innings DESC,over_no DESC',
+      'SELECT id,innings,over_no AS over,bucket,points,actual,actual_runs AS "actualRuns",cancelled FROM predictions WHERE match_id=$1 AND user_id=$2 ORDER BY innings DESC,over_no DESC',
       [req.params.id, req.user.id],
     );
-    res.json({ predictions: rows });
+    res.json({
+      predictions: rows.map((p) => ({
+        ...p,
+        status: p.cancelled ? 'cancelled' : p.points === null ? 'pending' : 'settled',
+      })),
+    });
   });
   app.get('/api/matches/:id/leaderboard', match, async (req, res) => {
     const { rows } = await db.query(
@@ -334,7 +385,10 @@ export async function createApp({
     // Read after AI classification so the answer is a fresh, consistent stored snapshot.
     const {
       rows: [m],
-    } = await db.query('SELECT * FROM matches WHERE id=$1', [req.params.id]);
+    } = await db.query(
+      'SELECT m.*,b.over_no AS last_over FROM matches m LEFT JOIN balls b ON b.match_id=m.id AND b.seq=m.seq WHERE m.id=$1',
+      [req.params.id],
+    );
     const s = m.state;
     const batters = Object.values(s.batters);
     let answer;
@@ -413,7 +467,12 @@ export async function createApp({
     const status = err.status || (err.type === 'entity.parse.failed' ? 400 : 500);
     if (status >= 500) console.error(err.message);
     res.status(status).json({
-      error: status >= 500 ? 'Service temporarily unavailable. Please try again.' : err.message,
+      error:
+        err.type === 'entity.parse.failed'
+          ? 'Request body must be valid JSON.'
+          : status >= 500 && !err.expose
+            ? 'Service temporarily unavailable. Please try again.'
+            : err.message,
     });
   });
   return {

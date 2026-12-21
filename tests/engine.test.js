@@ -6,10 +6,7 @@ import { freshState } from '../server/cricket.js';
 import { createAI } from '../server/ai.js';
 test('innings loop retains global sequence and restart continues the durable log while AI is unavailable', async (t) => {
   // A separate isolated embedded database; integration tests exercise the real server database.
-  const saved = process.env.TEST_DATABASE_URL;
-  delete process.env.TEST_DATABASE_URL;
-  const db = await testDB();
-  if (saved) process.env.TEST_DATABASE_URL = saved;
+  const db = await testDB({ embedded: true });
   const emitted = [];
   const ai = createAI({
     provider: {
@@ -58,4 +55,24 @@ test('innings loop retains global sequence and restart continues the durable log
     rows.map((r) => r.seq),
     Array.from({ length: rows.length }, (_, i) => i + 1),
   );
+});
+test('two replicas bootstrap a new demo only once', async (t) => {
+  const db = await testDB({ embedded: true });
+  const ai = {
+    enabled: false,
+    commentary: async () => ({ text: 'Factual fallback', source: 'template' }),
+  };
+  const hub = { publish: async () => {} };
+  const first = createEngine(db, hub, ai),
+    second = createEngine(db, hub, ai);
+  t.after(async () => {
+    await first.close();
+    await second.close();
+    await db.close();
+  });
+  await Promise.all([first.seed(4), second.seed(4)]);
+  const {
+    rows: [m],
+  } = await db.query("SELECT seq FROM matches WHERE id='demo'");
+  assert.equal(m.seq, 4);
 });
