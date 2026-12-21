@@ -1,22 +1,36 @@
 import pg from 'pg';
 import { readFile } from 'node:fs/promises';
 export async function openDB(url = process.env.DATABASE_URL) {
-  if (!url) throw new Error('DATABASE_URL is required. Start PostgreSQL with docker compose up -d postgres redis.');
+  if (!url)
+    throw new Error(
+      'DATABASE_URL is required. Start PostgreSQL with docker compose up -d postgres redis.',
+    );
   const pool = new pg.Pool({ connectionString: url, max: 12 });
   const db = {
     query: (sql, args = []) => pool.query(sql, args),
     async transaction(fn) {
       const client = await pool.connect();
-      try { await client.query('BEGIN'); const result = await fn(client); await client.query('COMMIT'); return result; }
-      catch (e) { await client.query('ROLLBACK'); throw e; }
-      finally { client.release(); }
+      try {
+        await client.query('BEGIN');
+        const result = await fn(client);
+        await client.query('COMMIT');
+        return result;
+      } catch (e) {
+        await client.query('ROLLBACK');
+        throw e;
+      } finally {
+        client.release();
+      }
     },
-    close: () => pool.end()
+    close: () => pool.end(),
   };
   await migrate(db);
   return db;
 }
 export async function migrate(db) {
   const schema = await readFile(new URL('./schema.sql', import.meta.url), 'utf8');
-  for (const statement of schema.split(';').filter(s => s.trim())) await db.query(statement);
+  await db.transaction(async (tx) => {
+    await tx.query('SELECT pg_advisory_xact_lock(74692457)');
+    for (const statement of schema.split(';').filter((s) => s.trim())) await tx.query(statement);
+  });
 }

@@ -1,0 +1,25 @@
+# AI usage log
+
+## Development assistance — 21 December 2026
+
+The project was implemented with an AI coding assistant from the supplied problem statement and the owner's additional architecture requirements. Assistance covered the API, cricket reducer, PostgreSQL/Redis coordination, React UI, AI adapter/guardrails, tests and documentation. The owner must review and understand the implementation and describe this assistance honestly in any submission or interview.
+
+No real provider credentials were supplied during development. No live Gemini or Groq request has been claimed as tested. Automated provider tests use explicitly isolated mock HTTP responses; these mocks are not part of production code.
+
+## Runtime AI integration
+
+| Feature         | Data sent                                      | Model decision            | Grounding / failure behavior                                                                     |
+| --------------- | ---------------------------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------ |
+| Commentary      | Delivery outcome and allowed phrase candidates | A validated phrase index  | Factual base sentence comes from the delivery; timeout/invalid index uses labeled template       |
+| Ask the match   | Question and supported intent list             | One allowlisted intent    | Code computes fresh stored numbers; unsupported requests refused; outage matcher is conservative |
+| Chat moderation | Message text                                   | Strict boolean allow/deny | Local abuse guard first; deny → 422; provider failure → 503 without insertion                    |
+| Innings summary | Computed factual highlight candidates          | Three distinct indices    | Only supplied facts can appear; outage chooses first three candidates                            |
+
+The primary provider is Gemini, configured server-side through environment variables. Groq, OpenRouter and compatible APIs can be substituted. Provider caching, finite timeouts, one transient retry, a short circuit breaker and bounded commentary concurrency reduce latency and cost. Commentary and summaries run after ball commit/broadcast.
+
+## Verification record
+
+- Provider request-format, cache, retry, circuit breaker and invalid-output tests: passed with automated mocks.
+- Real Gemini key, real moderation decisions, model availability/quota and deployment behavior: pending credentials and approved deployment.
+- No user account secrets, bearer tokens or password material are sent to the model.
+- No invented users, chat conversations or prediction standings are seeded into the product.

@@ -1,0 +1,99 @@
+# Railway deployment and operations
+
+## Current gate
+
+No Railway project, database, Redis service or public domain has been created by this build. **Do not provision paid resources until the owner approves a concrete Railway plan.** The owner will provide deployment access and the Gemini API key. Never paste secrets into Git commits or client configuration.
+
+The Dockerfile, `railway.json`, Compose definition and CI workflow are ready for review. Local Docker execution is pending because Docker is not installed in the development environment. Run CI before deploying; confirm the configured model is available with the real key.
+
+## Proposed service layout
+
+- **One persistent app service**: Docker image containing frontend, API, `/ws` and autonomous simulator. One replica initially; two replicas are supported through Redis and the shared PostgreSQL match lock.
+- **PostgreSQL service**: private connection URL, persistent volume, configured backups.
+- **Redis service**: private connection URL; pub/sub and request-limit counters. Ball durability is in PostgreSQL, not Redis.
+- **One public HTTPS domain** on the app service. Clients derive WSS from that same origin. PostgreSQL and Redis do not need public domains or exposed TCP endpoints.
+
+Keeping the frontend and backend together avoids a second always-on app service and removes cross-origin authentication and WebSocket configuration. Separate frontend hosting can be added if later needed.
+
+## Owner approval checklist
+
+Before creating anything, review the proposed Railway project, selected plan, service memory/CPU limits, database/Redis storage sizes, estimated cost from Railway's current pricing, and billing/usage alerts. Confirm the project remains funded through **31 January 2027**. There are no priced estimates in this repository because usage and current plan terms must be checked at deployment time.
+
+Approval authorizes the specific agreed resources, not unlimited scaling. Two replicas are an optional validation step, not the starting paid configuration.
+
+## Deployment steps after approval
+
+1. Create a public GitHub repository and push the existing real milestone history. Confirm creation-date eligibility with the submission organizer; do not backdate commits. Run CI on the public repository and resolve any real-service failures.
+2. Create the approved Railway project. Add PostgreSQL and Redis using Railway's maintained templates, with durable storage/backups for PostgreSQL.
+3. Add an app service from the repository. The root Dockerfile builds the frontend and server. Railway reads `railway.json`. Keep one replica initially and disable any application-sleep/serverless feature so the simulator runs without visitors.
+4. Set app variables using Railway service references (replace service names if different):
+
+   ```dotenv
+   NODE_ENV=production
+   DATABASE_URL=${{Postgres.DATABASE_URL}}
+   REDIS_URL=${{Redis.REDIS_URL}}
+   AI_PROVIDER=gemini
+   GEMINI_API_KEY=<secret from owner>
+   AI_MODEL=gemini-2.5-flash-lite
+   AI_TIMEOUT_MS=2500
+   SIM_INTERVAL_MS=2500
+   ADMIN_EMAIL=<owner-chosen admin address>
+   ADMIN_PASSWORD=<unique password of at least 12 characters>
+   SEED_DEMO_USERS=false
+   ```
+
+   Railway supplies `PORT`; the server binds to `0.0.0.0`. Do not set test database variables. Never use the Compose development database password in production. For a non-Gemini provider set `AI_API_KEY`, `AI_PROVIDER`, `AI_MODEL` and optionally `AI_BASE_URL` instead.
+
+5. Deploy. Confirm schema migration and startup complete and `/api/health` returns exactly `{ "status": "ok" }`. Remove admin provisioning variables after first successful provisioning. They are not used as a continuing password override.
+6. Generate the app's public HTTPS domain. Open it in an incognito window and verify HTTP requests and the `/ws` upgrade. No sticky session configuration is needed because tokens/state are shared and a new socket can replay from any replica.
+7. Confirm the production feature gates: `/api/status` reports AI enabled; real Gemini moderation/intent/commentary calls succeed; a provider failure leaves deliveries updating; fan accounts receive 403 on `/simulate`.
+8. Run the public-link acceptance checks below. Record actual results in `TEST_LOG.md`, then commit any verified fixes.
+
+Railway references: [Docker Compose migration guide](https://railway.com/guides/docker-compose), [healthchecks](https://docs.railway.com/deployments/healthchecks), [Redis](https://docs.railway.com/databases/redis), [services](https://docs.railway.com/services). Service settings and pricing should be checked again at deployment time.
+
+## Public-link acceptance
+
+```sh
+BASE_URL=https://your-app.up.railway.app CLIENTS=50 DURATION_MS=30000 npm run test:load
+```
+
+The script opens 50 real sockets, verifies contiguous sequences, compares final cursors, and reports receive latency against each stored delivery timestamp. Server/client clocks must be synchronized for absolute network latency measurements. Run it from the evaluator's likely region and record p95/max values. Startup replay latency is included, so begin the test with a current cursor.
+
+Also verify manually:
+
+- Signup, login, logout, and server-side fan/admin permissions in fresh browser sessions.
+- Legal overs and run rate after an extra; all-out and 20-over rollover without a sequence reset.
+- Disconnect one fan, wait several deliveries, reconnect with its last seq, and compare ordered replay to the HTTP endpoint.
+- Submit duplicate and boundary-racing predictions; verify locking on an extra and settlement after an over.
+- Five chat messages in a sliding 10-second window; the sixth gets 429. Blocked abuse gets 422. Only a successful AI moderation decision allows a production message.
+- Ask for current top scorer/run rate and verify against the same stored sequence. Unsupported questions and prompt injections cannot invent statistics.
+- Turn off network after an initial successful load; verify the cached shell and saved score, then restore network and observe catch-up.
+- Phone widths, keyboard navigation, modal focus, visible errors and screen-reader labels.
+
+For the optional two-replica check, use a dedicated test database/Redis and `TEST_DATABASE_URL=... TEST_REDIS_URL=... npm test` before scaling production. The suite conditionally starts two hubs and verifies cross-replica chat and delivery transport. Obtain approval for the additional production replica before paying for it. Scale back after validation if one replica meets the demo load.
+
+## Staying online through 31 January 2027
+
+A repository cannot guarantee uptime by itself. The following operational work is required after deployment:
+
+- Keep billing funded and any sleep feature disabled; use `ALWAYS` restart behavior and the healthcheck.
+- Configure an uptime monitor at a suitable interval for `/api/health`, plus a stale-sequence monitor that alerts if `demo.seq` stops advancing. A healthy HTTP process alone does not establish a healthy simulator.
+- Monitor PostgreSQL storage, connections, backup status; Redis availability; application restarts and memory; Gemini error/quota metrics and spend.
+- Set provider and Railway budget alerts. Avoid per-fan commentary generation: it is produced once per ball and shared.
+- Check the public link daily and after any deploy. Retain a known-good image/commit for rollback.
+- Test a database restore into a separate environment and document the recovery process. Do not delete historical ball data needed for reconnect replay.
+- Make genuine follow-up commits as issues are found. No fabricated multi-day history.
+
+This build does not install a monitoring service, schedule external checks, promise a funded hosting period, or claim a live URL. Those actions require the owner's deployment access, selected monitoring destination, and approved hosting resources.
+
+## Rollback and incidents
+
+**Bad application deploy:** redeploy the last passing image/commit. The current schema is additive and the authoritative score remains in PostgreSQL. Back up before future destructive schema changes.
+
+**AI outage:** score delivery continues. Commentary/summary use stored-data fallbacks. Supported Ask queries use deterministic grounding; chat fails closed with 503 until moderation recovers. Check quota/key/model/provider status. Never route unmoderated production chat around this failure.
+
+**Redis outage:** local score fan-out continues. PostgreSQL recovery polling repairs delivery gaps on other replicas; chat/invalidation pub/sub may be missed until reconnect history refresh. Restore Redis and verify cross-replica traffic. The simulator never waits on Redis publish acknowledgments.
+
+**PostgreSQL outage:** healthcheck returns 503; simulator ticks fail safely without creating unpersisted events. Restore database service, verify latest sequence and let the timer resume. Reconnecting clients replay stored deliveries.
+
+**Slow-client burst:** overflowing sockets close with 1013 and reconnect using cursors. Investigate process resources/reconnect load before increasing limits.
