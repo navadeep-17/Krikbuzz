@@ -97,5 +97,24 @@ test('actual socket disconnect replays all missing deliveries and offline reload
   await page.reload();
   await expect(page.getByRole('region', { name: 'Live scoreboard' })).toBeVisible();
   await expect(page.getByText('Offline · saved score', { exact: true })).toBeVisible();
+  await page.waitForTimeout(6500);
+  const cursor = await page.evaluate(() => JSON.parse(localStorage.getItem('krikbuzz-score')).seq);
+  // Deliberately simulate a long persisted gap beyond the 60-item visible feed.
+  await page.evaluate(() => {
+    const saved = JSON.parse(localStorage.getItem('krikbuzz-score'));
+    saved.seq = Math.max(0, saved.seq - 65);
+    localStorage.setItem('krikbuzz-score', JSON.stringify(saved));
+  });
+  const persisted = await page.evaluate(
+    () => JSON.parse(localStorage.getItem('krikbuzz-score')).seq,
+  );
+  await page.reload();
   await context.setOffline(false);
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect
+    .poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('krikbuzz-score')).seq))
+    .toBeGreaterThan(cursor);
+  const replayed = await page.evaluate(() => window.__deliveries);
+  expect(replayed[0]).toBe(persisted + 1);
+  expect(replayed).toEqual(Array.from({ length: replayed.length }, (_, i) => persisted + i + 1));
 });

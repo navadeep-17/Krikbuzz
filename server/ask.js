@@ -1,4 +1,5 @@
 import { TEAMS, overs } from './cricket.js';
+import { fallbackIntent } from './ai.js';
 export const REFUSAL =
   'I can answer from stored match data, but I don’t have enough data to answer that question. Ask about a recorded innings, player, over or recent deliveries.';
 export function parseQuestion(question) {
@@ -48,18 +49,23 @@ export function parseQuestion(question) {
     return { intent: 'strike_rate', player: 'all', innings };
   if (/^(?:show |what are (?:the )?)?(?:bowling )?economy rates$/.test(text))
     return { intent: 'economy', player: 'all', innings };
-  return { intent: null, innings, text };
+  return { intent: fallbackIntent(text), innings, text };
 }
 export async function answerQuestion(db, matchId, question, ai) {
   const plan = parseQuestion(question);
   let source = ai.enabled ? 'ai-assisted' : 'stored-data',
     intent = plan.intent;
-  if (!intent) {
+  if (
+    intent &&
+    intent !== 'unsupported' &&
+    !plan.player &&
+    !['recent', 'highest_over', 'extras'].includes(intent)
+  ) {
     try {
-      intent = await ai.intent(plan.text);
+      const classified = await ai.intent(plan.text || question);
+      // A model cannot broaden the locally validated question's meaning or scope.
+      if (classified !== intent) source = 'stored-data';
     } catch {
-      const { fallbackIntent } = await import('./ai.js');
-      intent = fallbackIntent(plan.text);
       source = 'fallback';
     }
   } else source = 'stored-data';

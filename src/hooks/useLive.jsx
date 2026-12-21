@@ -19,6 +19,16 @@ export function useLive(onMessage) {
       seq = 0,
       initialized = false,
       lastMessage = Date.now();
+    const persisted = readStorage('krikbuzz-score');
+    if (
+      persisted?.id === matchId &&
+      Number.isSafeInteger(persisted.seq) &&
+      persisted.seq >= 0 &&
+      persisted.state
+    ) {
+      seq = persisted.seq;
+      initialized = true;
+    }
     const controller = new AbortController();
     const save = (next) => {
       setMatch(next);

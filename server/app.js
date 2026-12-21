@@ -1,3 +1,4 @@
+import { approveName, publicName } from './names.js';
 import { answerQuestion } from './ask.js';
 import { concurrencyGate, localCounter } from './limits.js';
 import { streamBalls } from './replay.js';
@@ -193,18 +194,15 @@ export async function createApp({
     const user = {
       id: randomUUID(),
       email: email.trim().toLowerCase(),
-      name: name.trim(),
+      name: await approveName(name, ai),
       password: await hashPassword(password),
       role: 'fan',
     };
     try {
-      await db.query('INSERT INTO users(id,email,name,password,role) VALUES($1,$2,$3,$4,$5)', [
-        user.id,
-        user.email,
-        user.name,
-        user.password,
-        user.role,
-      ]);
+      await db.query(
+        'INSERT INTO users(id,email,name,password,role,name_approved) VALUES($1,$2,$3,$4,$5,TRUE)',
+        [user.id, user.email, user.name, user.password, user.role],
+      );
     } catch (e) {
       if (e.code === '23505') throw fail(409, 'An account with this email already exists.');
       throw e;
@@ -324,17 +322,17 @@ export async function createApp({
   });
   app.get('/api/matches/:id/leaderboard', match, async (req, res) => {
     const { rows } = await db.query(
-      'SELECT u.id,u.name,COALESCE(SUM(p.points),0)::int AS points,COUNT(*) FILTER (WHERE p.points=10)::int AS correct FROM predictions p JOIN users u ON u.id=p.user_id WHERE p.match_id=$1 GROUP BY u.id,u.name ORDER BY points DESC,correct DESC,u.name LIMIT 50',
+      'SELECT u.id,u.name,u.name_approved,COALESCE(SUM(p.points),0)::int AS points,COUNT(*) FILTER (WHERE p.points=10)::int AS correct FROM predictions p JOIN users u ON u.id=p.user_id WHERE p.match_id=$1 GROUP BY u.id,u.name,u.name_approved ORDER BY points DESC,correct DESC,u.name LIMIT 50',
       [req.params.id],
     );
-    res.json({ leaderboard: rows.map((r, i) => ({ ...r, rank: i + 1 })) });
+    res.json({ leaderboard: rows.map((r, i) => ({ ...r, name: publicName(r), rank: i + 1 })) });
   });
   app.get('/api/matches/:id/chat', match, async (req, res) => {
     const { rows } = await db.query(
-      'SELECT c.id,c.text,c.created_at AS "createdAt",u.name,u.id AS "userId" FROM chat c JOIN users u ON u.id=c.user_id WHERE c.match_id=$1 ORDER BY c.created_at DESC,c.id LIMIT 50',
+      'SELECT c.id,c.text,c.created_at AS "createdAt",u.name,u.name_approved,u.id AS "userId" FROM chat c JOIN users u ON u.id=c.user_id WHERE c.match_id=$1 ORDER BY c.created_at DESC,c.id LIMIT 50',
       [req.params.id],
     );
-    res.json({ messages: rows.reverse() });
+    res.json({ messages: rows.reverse().map((row) => ({ ...row, name: publicName(row) })) });
   });
   app.post(
     '/api/matches/:id/chat',
@@ -370,7 +368,7 @@ export async function createApp({
           id: randomUUID(),
           text: text.trim(),
           createdAt: now,
-          name: req.user.name,
+          name: publicName(req.user),
           userId: req.user.id,
         };
         await tx.query(
