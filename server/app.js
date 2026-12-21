@@ -1,3 +1,7 @@
+import { answerQuestion } from './ask.js';
+import { concurrencyGate, localCounter } from './limits.js';
+import { streamBalls } from './replay.js';
+import { startMaintenance } from './maintenance.js';
 import { predictionWindow } from '../shared/predictions.js';
 import express from 'express';
 import { createServer } from 'node:http';
@@ -55,7 +59,8 @@ export async function createApp({
   });
   await engine.seed(seedCount);
   if (simulate) engine.start();
-  const windows = new Map();
+  const stopMaintenance = startMaintenance(db);
+  const countLocal = localCounter();
   const rate = (prefix, limit, ms) => async (req, _res, next) => {
     try {
       const key = `rate:${prefix}:${req.user?.id || req.ip}:${Math.floor(Date.now() / ms)}`;
@@ -66,16 +71,20 @@ export async function createApp({
           { keys: [key], arguments: [String(ms)] },
         );
       } else {
-        if (windows.size > 5000) windows.clear();
-        count = (windows.get(key) || 0) + 1;
-        windows.set(key, count);
+        if (redisURL) throw Error('Shared rate limiter unavailable');
+        count = countLocal(key, ms);
       }
-      if (count > limit) return next(fail(429, 'Too many requests. Please try again shortly.'));
+      if (count > limit) {
+        _res.set('Retry-After', String(Math.ceil(ms / 1000)));
+        return next(fail(429, 'Too many requests. Please try again shortly.'));
+      }
       next();
     } catch {
       next(fail(503, 'Rate limiter unavailable. Please retry.'));
     }
   };
+  app.use('/api/auth', concurrencyGate(8));
+  app.use('/api/matches', rate('reads', 240, 60000));
   async function auth(req, _res, next) {
     try {
       const token = req.headers.authorization?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1];
@@ -249,17 +258,19 @@ export async function createApp({
     res.json({ matches: rows.map(matchJSON) });
   });
   app.get('/api/matches/:id', match, (req, res) => res.json(matchJSON(req.match)));
-  app.get('/api/matches/:id/balls', match, async (req, res) => {
-    const raw = req.query.since ?? '0';
-    const since = Number(raw);
-    if (typeof raw !== 'string' || !/^\d+$/.test(raw) || !Number.isSafeInteger(since))
-      throw fail(400, 'since must be a non-negative integer');
-    const { rows } = await db.query(
-      'SELECT payload FROM balls WHERE match_id=$1 AND seq::bigint>$2::bigint ORDER BY seq',
-      [req.params.id, since],
-    );
-    res.json({ balls: rows.map((r) => r.payload) });
-  });
+  app.get(
+    '/api/matches/:id/balls',
+    concurrencyGate(4),
+    rate('replay', 20, 60000),
+    match,
+    async (req, res) => {
+      const raw = req.query.since ?? '0';
+      const since = Number(raw);
+      if (typeof raw !== 'string' || !/^\d+$/.test(raw) || !Number.isSafeInteger(since))
+        throw fail(400, 'since must be a non-negative integer');
+      await streamBalls(db, req, res, req.params.id, Math.min(since, 2147483647), req.match.seq);
+    },
+  );
   app.post('/api/matches/:id/predictions', auth, match, async (req, res) => {
     const { innings, over, bucket } = req.body || {};
     if (
@@ -330,6 +341,7 @@ export async function createApp({
     auth,
     match,
     rate('moderation', 12, 10000),
+    concurrencyGate(16),
     async (req, res) => {
       const text = req.body?.text;
       if (!textInput(text, 1, 280))
@@ -340,7 +352,8 @@ export async function createApp({
       } catch {
         throw fail(503, 'Moderation is temporarily unavailable. Your message was not posted.');
       }
-      if (!allowed) throw fail(422, 'Keep it sporting. This message was blocked by moderation.');
+      if (allowed !== true)
+        throw fail(422, 'Keep it sporting. This message was blocked by moderation.');
       const message = await db.transaction(async (tx) => {
         // Lock the user to make the sliding window exact across all replicas and matches.
         await tx.query('SELECT id FROM users WHERE id=$1 FOR UPDATE', [req.user.id]);
@@ -374,64 +387,7 @@ export async function createApp({
     const question = req.body?.question;
     if (!textInput(question, 3, 300))
       throw fail(400, 'Ask a question between 3 and 300 characters.');
-    let intent,
-      source = ai.enabled ? 'ai-assisted' : 'stored-data';
-    try {
-      intent = await ai.intent(question);
-    } catch {
-      intent = fallbackIntent(question);
-      source = 'fallback';
-    }
-    // Read after AI classification so the answer is a fresh, consistent stored snapshot.
-    const {
-      rows: [m],
-    } = await db.query(
-      'SELECT m.*,b.over_no AS last_over FROM matches m LEFT JOIN balls b ON b.match_id=m.id AND b.seq=m.seq WHERE m.id=$1',
-      [req.params.id],
-    );
-    const s = m.state;
-    const batters = Object.values(s.batters);
-    let answer;
-    const top = batters.slice().sort((a, b) => b.runs - a.runs);
-    switch (intent) {
-      case 'top_scorer': {
-        const leaders = top.filter((b) => b.runs === top[0]?.runs);
-        answer = top.length
-          ? `${leaders.map((b) => b.name).join(' and ')} ${leaders.length > 1 ? 'are joint top scorers' : 'is the top scorer'} in this innings with ${top[0].runs} runs${leaders.length > 1 ? ' each' : ` from ${top[0].balls} balls`}.`
-          : 'No batter has faced a ball in this innings yet.';
-        break;
-      }
-      case 'score':
-        answer = `${TEAMS[s.batting].name} are ${s.runs}/${s.wickets} after ${overs(s.legalBalls)} overs in innings ${s.innings}.`;
-        break;
-      case 'run_rate':
-        answer = `The current run rate is ${s.legalBalls ? ((s.runs * 6) / s.legalBalls).toFixed(2) : '0.00'} runs per over, based on ${s.legalBalls} legal deliveries.`;
-        break;
-      case 'wickets':
-        answer = `${s.wickets} wickets have fallen in the current innings.`;
-        break;
-      case 'boundaries':
-        answer = `The current innings has ${batters.reduce((n, b) => n + b.fours, 0)} fours and ${batters.reduce((n, b) => n + b.sixes, 0)} sixes.`;
-        break;
-      case 'last_ball': {
-        const {
-          rows: [last],
-        } = await db.query('SELECT payload FROM balls WHERE match_id=$1 AND seq=$2', [
-          req.params.id,
-          m.seq,
-        ]);
-        answer = last ? last.payload.commentary : 'No deliveries have been recorded yet.';
-        break;
-      }
-      case 'prediction':
-        answer =
-          'Predict the next unopened over: 10 points for the correct runs bucket, 3 for an adjacent bucket. Predictions lock on the first delivery, including extras.';
-        break;
-      default:
-        answer =
-          'I can answer from this match’s stored score, batters, boundaries and deliveries. I don’t have enough data to answer that question. Try “Who is the top scorer?”';
-    }
-    res.json({ answer, source, asOfSeq: m.seq, innings: s.innings });
+    res.json(await answerQuestion(db, req.params.id, question, ai));
   });
   app.get('/api/matches/:id/summaries', match, async (req, res) => {
     const { rows } = await db.query(
@@ -446,6 +402,7 @@ export async function createApp({
     (req, _res, next) =>
       req.user.role === 'admin' ? next() : next(fail(403, 'Administrator access required.')),
     match,
+    rate('simulate', 5, 10000),
     async (req, res) => {
       res.json({ ball: await engine.simulate(req.params.id, true) });
     },
@@ -464,6 +421,10 @@ export async function createApp({
     app.get('/{*path}', (_req, res) => res.sendFile(resolve('dist/index.html')));
   }
   app.use((err, _req, res, _next) => {
+    if (res.headersSent) {
+      res.destroy();
+      return;
+    }
     const status = err.status || (err.type === 'entity.parse.failed' ? 400 : 500);
     if (status >= 500) console.error(err.message);
     res.status(status).json({
@@ -481,6 +442,7 @@ export async function createApp({
     engine,
     hub,
     async close() {
+      stopMaintenance();
       await engine.close();
       await hub.close();
       await new Promise((r) => server.close(r));

@@ -67,13 +67,14 @@ export function createAIWorker(
         }
         const status = fallback ? (job.attempts >= maxAttempts ? 'failed' : 'pending') : 'done';
         await tx.query(
-          'UPDATE ai_jobs SET status=$1,available_at=$2,lease_until=0,owner=NULL WHERE match_id=$3 AND seq=$4 AND kind=$5',
+          "UPDATE ai_jobs SET status=$1,available_at=$2,finished_at=CASE WHEN $1='done' THEN $6::bigint ELSE NULL END,lease_until=0,owner=NULL WHERE match_id=$3 AND seq=$4 AND kind=$5",
           [
             status,
             Date.now() + retryMs * 2 ** Math.min(job.attempts - 1, 4),
             job.match_id,
             job.seq,
             job.kind,
+            Date.now(),
           ],
         );
         committed = true;

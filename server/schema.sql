@@ -46,3 +46,7 @@ CREATE TABLE IF NOT EXISTS ai_jobs (
 );
 CREATE INDEX IF NOT EXISTS ai_jobs_ready ON ai_jobs(status,available_at,lease_until);
 ALTER TABLE matches ADD COLUMN IF NOT EXISTS bootstrap_started BOOLEAN NOT NULL DEFAULT FALSE;
+CREATE INDEX IF NOT EXISTS balls_innings_seq ON balls(match_id,innings,seq DESC);
+CREATE INDEX IF NOT EXISTS predictions_settlement ON predictions(match_id,innings,over_no) WHERE points IS NULL AND NOT cancelled;
+ALTER TABLE ai_jobs ADD COLUMN IF NOT EXISTS finished_at BIGINT;
+CREATE INDEX IF NOT EXISTS ai_jobs_completed_retention ON ai_jobs(finished_at) WHERE status='done';

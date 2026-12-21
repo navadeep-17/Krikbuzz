@@ -1,3 +1,4 @@
+import { deliveryLatency } from './load-metrics.js';
 import { WebSocket } from 'ws';
 import { once } from 'node:events';
 const base = process.env.BASE_URL || 'http://localhost:3000';
@@ -6,10 +7,22 @@ const clients = Number(process.env.CLIENTS || 50),
 const initial = await fetch(`${base}/api/matches/demo`).then((r) => r.json());
 const fans = [];
 let failed = false;
+let closing = false;
+const autoReconnect = process.env.AUTO_RECONNECT === 'true';
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function connect(fan, index) {
   const ws = new WebSocket(`${base.replace(/^http/, 'ws')}/ws?matchId=demo&since=${fan.seq}`);
   fan.ws = ws;
+  let connectedAt = Infinity;
+  ws.once('open', () => {
+    connectedAt = Date.now();
+  });
+  ws.on('close', () => {
+    if (autoReconnect && !closing && !fan.planned)
+      setTimeout(() => {
+        if (!closing) connect(fan, index).catch(() => {});
+      }, 500);
+  });
   ws.on('message', (raw) => {
     const ball = JSON.parse(raw);
     if (ball.type !== 'ball') return;
@@ -19,13 +32,27 @@ async function connect(fan, index) {
     }
     fan.seq = ball.seq;
     fan.seen.push(ball.seq);
-    if (!ball.replay) fan.latencies.push(Date.now() - Date.parse(ball.createdAt));
+    try {
+      const latency = deliveryLatency(ball, Date.now(), connectedAt);
+      if (latency !== null) fan.latencies.push(latency);
+    } catch (error) {
+      failed = true;
+      console.error(error.message);
+    }
   });
   ws.on('error', (error) => {
-    failed = true;
-    console.error(`Client ${index}: ${error.message}`);
+    if (!autoReconnect) {
+      failed = true;
+      console.error(`Client ${index}: ${error.message}`);
+    }
   });
-  await once(ws, 'open');
+  await Promise.race([
+    once(ws, 'open'),
+    new Promise((_, reject) => {
+      const timer = setTimeout(() => reject(Error('WebSocket connect timed out')), 10000);
+      timer.unref();
+    }),
+  ]);
 }
 try {
   for (let index = 0; index < clients; index++) {
@@ -37,9 +64,17 @@ try {
   const reconnecting = fans
     .map((fan, index) => ({ fan, index }))
     .filter(({ index }) => index % 5 === 0);
-  for (const { fan } of reconnecting) fan.ws.terminate();
+  for (const { fan } of reconnecting) {
+    fan.planned = true;
+    fan.ws.terminate();
+  }
   await wait(duration / 3);
-  await Promise.all(reconnecting.map(({ fan, index }) => connect(fan, index)));
+  await Promise.all(
+    reconnecting.map(({ fan, index }) => {
+      fan.planned = false;
+      return connect(fan, index);
+    }),
+  );
   await wait(duration / 3);
   const snapshot = await fetch(`${base}/api/matches/demo`).then((r) => r.json());
   const deadline = Date.now() + 5000;
@@ -73,5 +108,6 @@ try {
   )
     process.exitCode = 1;
 } finally {
+  closing = true;
   fans.forEach((fan) => fan.ws?.terminate());
 }
