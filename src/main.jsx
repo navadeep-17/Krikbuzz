@@ -42,6 +42,16 @@ import { Prediction } from './components/Prediction.jsx';
 import { Chat } from './components/Chat.jsx';
 import { Ask } from './components/Ask.jsx';
 import { AuthModal } from './components/AuthModal.jsx';
+async function showWicket(options) {
+  try {
+    const registration = await navigator.serviceWorker?.getRegistration();
+    if (registration?.active && registration.showNotification)
+      await registration.showNotification('Wicket! 🏏', options);
+    else new Notification('Wicket! 🏏', options);
+  } catch {
+    // A revoked permission or unsupported browser must never interrupt the feed.
+  }
+}
 function App() {
   const [session, setSession] = useState(() => readStorage('krikbuzz-session'));
   const [authMode, setAuthMode] = useState(null);
@@ -90,7 +100,9 @@ function App() {
       .catch((e) => setLeaderboardError(e.message))
       .finally(() => setLeaderboardLoading(false));
   }, []);
+  const picksRequest = useRef(0);
   const loadPredictions = useCallback(() => {
+    const request = ++picksRequest.current;
     if (!session) {
       setPredictions([]);
       setPicksError('');
@@ -100,24 +112,27 @@ function App() {
     setPicksLoading(true);
     return api(`${apiRoot}/predictions`, { token: session.token })
       .then((d) => {
+        if (request !== picksRequest.current) return;
         setPredictions(d.predictions);
         setPicksError('');
       })
       .catch((error) => {
+        if (request !== picksRequest.current) return;
         if (error.status === 401) {
           setSession(null);
           localStorage.removeItem('krikbuzz-session');
           setToast('Your session expired. Sign in to make your next call.');
         } else setPicksError(error.message);
       })
-      .finally(() => setPicksLoading(false));
+      .finally(() => {
+        if (request === picksRequest.current) setPicksLoading(false);
+      });
   }, [session]);
   const onMessage = (msg) => {
     if (msg.type === 'chat') mergeMessages([msg.message]);
-    if (
-      msg.type === 'leaderboard' ||
-      (msg.type === 'ball' && (msg.overComplete || msg.inningsComplete))
-    ) {
+    // An over can span hundreds of reconnecting clients. Refresh once per
+    // completed replay, never once for every historical over in the gap.
+    if (msg.type === 'leaderboard' || msg.type === 'replay_complete') {
       loadLeaderboard();
       loadPredictions();
     }
@@ -127,8 +142,6 @@ function App() {
           if (d.summaries[0]) setSummary(d.summaries[0]);
         })
         .catch(() => {});
-      loadLeaderboard();
-      loadPredictions();
       loadChat();
     }
     if (msg.type === 'summary') setSummary(msg);
@@ -141,20 +154,20 @@ function App() {
       'Notification' in window &&
       Notification.permission === 'granted'
     )
-      new Notification('Wicket! 🏏', {
+      void showWicket({
         body: `${msg.batter} is out. ${msg.state.runs}/${msg.state.wickets} (${msg.state.overs})`,
         icon: '/favicon.svg',
         tag: `wicket-${msg.seq}`,
       });
   };
   const { match, balls, connection, error, status } = useLive(onMessage);
+  const previousSession = useRef(session);
   useEffect(() => {
-    loadChat();
-    loadLeaderboard();
-  }, [loadChat, loadLeaderboard]);
-  useEffect(() => {
-    loadPredictions();
-  }, [loadPredictions]);
+    if (previousSession.current !== session) {
+      previousSession.current = session;
+      loadPredictions();
+    }
+  }, [session, loadPredictions]);
   useEffect(() => {
     if (!toast) return;
     const t = setTimeout(() => setToast(''), 4500);
@@ -169,7 +182,12 @@ function App() {
   const navigate = (label, id) => {
     setActiveNav(label);
     if (label === 'Leaderboard') setTab('leaderboard');
-    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const target = document.getElementById(id);
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+      block: 'start',
+    });
   };
   const toggleNotifications = async () => {
     if (!('Notification' in window)) {
@@ -274,6 +292,22 @@ function App() {
           </div>
         </div>
       </header>
+      {match && (
+        <nav className="match-shortcuts" aria-label="Match shortcuts">
+          {[
+            ['Score', 'live-score', Activity],
+            ['Predict', 'predictions', Target],
+            ['Leaderboard', 'match-feed', Trophy],
+            ['Chat', 'fan-chat', MessageCircle],
+            ['Ask', 'ask-match', Sparkles],
+          ].map(([label, id, Icon]) => (
+            <button key={id} onClick={() => navigate(label, id)}>
+              <Icon size={17} aria-hidden="true" />
+              {label}
+            </button>
+          ))}
+        </nav>
+      )}
       <main className="page" id="match-centre" tabIndex={-1}>
         <div className="match-strip">
           <div className="strip-label">
@@ -287,7 +321,7 @@ function App() {
             <span>
               🇦🇺 <strong>AUS</strong>
             </span>
-            <span className="mini-live">LIVE</span>
+            {connection === 'live' && <span className="mini-live">LIVE</span>}
           </div>
           <span className="strip-detail">
             T20 Exhibition <span>•</span> Wankhede, Mumbai
@@ -303,7 +337,7 @@ function App() {
             <h1>
               Front row. Every ball<span>.</span>
             </h1>
-            <p>Your match-day ritual, reimagined.</p>
+            <p>India vs Australia · Simulated T20 match</p>
           </div>
           <div className="connection">
             <span className={`connection-dot ${connection === 'live' ? '' : 'disconnected'}`} />
@@ -350,7 +384,7 @@ function App() {
             <div className="main-column">
               <Scoreboard match={match} balls={balls} connection={connection} />
               <div className="below-score">
-                <div className="feed-column" id="match-feed">
+                <div className="feed-column" id="match-feed" tabIndex={-1}>
                   <div className="tabs" role="tablist" aria-label="Match views">
                     {[
                       ['commentary', 'Commentary'],
@@ -418,6 +452,7 @@ function App() {
                     balls={balls}
                     session={session}
                     requireAuth={requireAuth}
+                    available={connection === 'live'}
                     predictions={predictions}
                     loadError={picksError}
                     loading={picksLoading}

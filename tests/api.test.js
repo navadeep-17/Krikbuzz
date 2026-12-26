@@ -144,6 +144,14 @@ test('API contract, roles, prediction races, chat, grounding, replay and 50-clie
     await once(ws, 'open');
     return { ws, seen };
   };
+  const snapshot = await call('/api/matches/demo?recent=1');
+  assert.deepEqual(
+    snapshot.recent.map((b) => b.seq),
+    [1, 2, 3, 4, 5, 6, 7],
+  );
+  assert.equal(snapshot.recent.at(-1).seq, snapshot.seq);
+  assert.deepEqual(snapshot.recent.at(-1).state, { runs: 7, wickets: 0 });
+  assert.equal((await call('/api/matches/demo')).recent, undefined);
   const replay = await open(2);
   const until = async (fn) => {
     const deadline = Date.now() + 5000;

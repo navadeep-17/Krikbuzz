@@ -97,6 +97,9 @@ test('actual socket disconnect replays all missing deliveries and offline reload
   await page.reload();
   await expect(page.getByRole('region', { name: 'Live scoreboard' })).toBeVisible();
   await expect(page.getByText('Offline · saved score', { exact: true })).toBeVisible();
+  await expect(page.locator('.feed-entry')).toHaveCount(60);
+  await expect(page.locator('.prediction-submit')).toBeDisabled();
+  await expect(page.locator('.prediction-submit')).toContainText('Waiting for live score');
   await page.waitForTimeout(6500);
   const cursor = await page.evaluate(() => JSON.parse(localStorage.getItem('krikbuzz-score')).seq);
   // Deliberately simulate a long persisted gap beyond the 60-item visible feed.
@@ -114,7 +117,48 @@ test('actual socket disconnect replays all missing deliveries and offline reload
   await expect
     .poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('krikbuzz-score')).seq))
     .toBeGreaterThan(cursor);
+  await expect(page.getByText('Live updates', { exact: true })).toBeVisible();
+  await expect(page.locator('.feed-entry')).toHaveCount(60);
   const replayed = await page.evaluate(() => window.__deliveries);
   expect(replayed[0]).toBe(persisted + 1);
   expect(replayed).toEqual(Array.from({ length: replayed.length }, (_, i) => persisted + i + 1));
+});
+
+test('narrow phone shortcuts and score recovery after a database reset', async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.goto('/');
+  await expect(page.getByText('Live updates', { exact: true })).toBeVisible();
+  const nav = page.getByRole('navigation', { name: 'Match shortcuts' });
+  await expect(nav).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('phone.png') });
+  for (const [label, id] of [
+    ['Predict', 'predictions'],
+    ['Chat', 'fan-chat'],
+    ['Ask', 'ask-match'],
+    ['Leaderboard', 'match-feed'],
+    ['Score', 'live-score'],
+  ]) {
+    await nav.getByRole('button', { name: label }).click();
+    await expect(page.locator('#' + id)).toBeFocused();
+    await expect(page.locator('#' + id)).toBeInViewport();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+  }
+  await expect(page.getByRole('tab', { name: 'Leaderboard' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await page.evaluate(() => {
+    const saved = JSON.parse(localStorage.getItem('krikbuzz-score'));
+    saved.seq = 2000000000;
+    localStorage.setItem('krikbuzz-score', JSON.stringify(saved));
+  });
+  await page.reload();
+  await expect(page.getByText('Live updates', { exact: true })).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('krikbuzz-score')).seq))
+    .toBeLessThan(2000000000);
 });

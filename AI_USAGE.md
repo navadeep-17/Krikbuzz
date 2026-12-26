@@ -35,3 +35,7 @@ AI coding assistance implemented streamed replay, load-test latency classificati
 ## Release preparation
 
 AI coding assistance corrected persisted-cursor reload recovery, added display-name moderation/public masking and a deterministic scope gate for Ask. Audits and CI status were checked with actual tool output. The genuine-Gemini acceptance runner is opt-in and has not been executed with a real key. Resource estimates are documented assumptions, not deployment measurements.
+
+## 26 December 2026 review
+
+Codex assisted with the mobile layout and navigation, offline history, WebSocket recovery, constrained commentary, regression tests and documentation. Commentary now offers the provider delivery-specific context such as the batter's figures or completed over total. A cached choice stores only the validated phrase index, and the application renders it against the current ball. Local checks used test adapters. No real provider calls were made during this review.

@@ -162,3 +162,59 @@
   font-size: 10px;
   color: #75876a;
 }
+
+.match-shortcuts {
+  display: none;
+}
+@media (max-width: 620px) {
+  .match-shortcuts {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1.45fr 1fr 1fr;
+    position: sticky;
+    top: 0;
+    z-index: 8;
+    background: white;
+    border-bottom: 1px solid var(--border);
+  }
+  .match-shortcuts button {
+    display: grid;
+    justify-items: center;
+    align-content: center;
+    min-height: 56px;
+    gap: 4px;
+    padding: 0;
+    font-weight: 600;
+    font-size: 11px;
+    color: var(--green);
+  }
+  .match-shortcuts button:active {
+    background: var(--lime);
+  }
+  html {
+    scroll-padding-top: 68px;
+  }
+  .chat-form input,
+  .ask-form input,
+  .auth-modal input {
+    font-size: 16px;
+  }
+  .delivery-copy p,
+  .chat-message p,
+  .ask-answer p,
+  .ask-suggestions > button {
+    font-size: 14px;
+    line-height: 1.5;
+  }
+  .commentary-source,
+  .prediction-history-row,
+  .prediction-history-row small,
+  .prediction-result {
+    font-size: 11px;
+    color: #506548;
+  }
+  .tabs > button,
+  .prediction-submit,
+  .ask-suggestions > button {
+    min-height: 44px;
+  }
+}

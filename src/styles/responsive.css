@@ -528,46 +528,10 @@
     padding: 17px 16px 0;
   }
   .match-strip {
-    padding: 0 12px;
-    gap: 13px;
-    min-height: 45px;
-  }
-  .strip-label {
-    font-size: 7px;
-    letter-spacing: 0.6px;
-    padding-right: 12px;
-    gap: 5px;
-  }
-  .strip-match {
-    gap: 9px;
-  }
-  .strip-match strong {
-    font-size: 10px;
-  }
-  .strip-match > span {
-    font-size: 12px;
-  }
-  .strip-match .muted {
-    font-size: 9px;
-  }
-  .strip-match .mini-live {
-    font-size: 6px;
-    padding: 3px 5px;
-    margin-left: 0;
-  }
-  .demo-label {
-    font-size: 0;
-    gap: 0;
-  }
-  .demo-label svg {
-    width: 13px;
-    height: 13px;
-  }
-  .strip-arrow {
     display: none;
   }
   .page-heading {
-    padding: 27px 1px 22px;
+    padding: 6px 1px 18px;
     position: relative;
     display: block;
   }
@@ -585,13 +549,13 @@
     margin-top: 7px;
   }
   .connection {
-    font-size: 8px;
+    font-size: 11px;
     margin-top: 17px;
   }
   .connection > .muted,
   .connection-divider {
     display: block;
-    font-size: 8px;
+    font-size: 11px;
   }
   .connection-dot {
     width: 5px;
@@ -604,18 +568,18 @@
     padding: 17px 17px 0;
   }
   .score-series {
-    font-size: 7px;
+    font-size: 9px;
     max-width: 190px;
   }
   .score-topline > div {
     gap: 7px;
   }
   .pill-live {
-    font-size: 6px;
+    font-size: 8px;
     padding: 4px 6px;
   }
   .innings-label {
-    font-size: 6px;
+    font-size: 8px;
     letter-spacing: 0.8px;
   }
   .teams {
@@ -653,7 +617,7 @@
     margin-left: 7px;
   }
   .score-context {
-    font-size: 8px;
+    font-size: 10px;
     max-width: 165px;
   }
   .opponent-status {
@@ -665,20 +629,23 @@
   }
   .score-metrics {
     padding: 15px 18px;
-    gap: 18px;
+    gap: 12px;
     flex-wrap: wrap;
   }
   .score-metrics > div:first-child {
     padding-right: 18px;
   }
   .score-metrics > div > span {
-    font-size: 6px;
+    font-size: 9px;
   }
   .score-metrics strong {
     font-size: 15px;
   }
   .score-metrics .recent-balls {
-    margin-left: auto;
+    flex-basis: 100%;
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
   }
   .recent-balls > div {
     gap: 3px;
@@ -690,13 +657,14 @@
   }
   .players-live {
     padding: 13px 17px;
-    font-size: 8px;
+    font-size: 11px;
   }
   .batters-live {
-    gap: 14px;
+    flex-wrap: wrap;
+    gap: 8px 14px;
   }
   .batters-live small {
-    font-size: 7px;
+    font-size: 10px;
   }
   .bowler-live {
     display: none;
@@ -707,9 +675,9 @@
     gap: 24px;
   }
   .insights-column {
-    grid-row: 1;
+    grid-row: 2;
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 12px;
   }
   .prediction {
@@ -720,7 +688,7 @@
     gap: 5px;
   }
   .prediction .card-title h3 {
-    font-size: 9px;
+    font-size: 14px;
     line-height: 1.4;
   }
   .prediction .icon-tile {
@@ -729,7 +697,7 @@
     flex-shrink: 0;
   }
   .prediction-kicker {
-    font-size: 6px;
+    font-size: 11px;
     letter-spacing: 0.8px;
     margin-top: 17px;
   }
@@ -739,7 +707,7 @@
     margin-top: 8px;
   }
   .prediction > p {
-    font-size: 8px;
+    font-size: 13px;
     margin-top: 4px;
   }
   .bucket-options {
@@ -748,15 +716,15 @@
     margin-bottom: 9px;
   }
   .bucket-options > button {
-    font-size: 13px;
+    font-size: 17px;
     padding: 9px 0;
     border-radius: 5px;
   }
   .bucket-options > button > span {
-    font-size: 7px;
+    font-size: 11px;
   }
   .prediction-submit {
-    font-size: 9px;
+    font-size: 14px;
     padding: 10px 3px;
     gap: 5px;
   }
@@ -764,7 +732,7 @@
     width: 12px;
   }
   .prediction-rules {
-    font-size: 7px;
+    font-size: 11px;
     gap: 8px;
     margin: 12px 0;
   }
@@ -772,7 +740,7 @@
     display: none;
   }
   .prediction-lock {
-    font-size: 6px;
+    font-size: 11px;
     margin: 0 -13px;
     padding: 9px 3px;
     gap: 3px;
@@ -780,60 +748,12 @@
   .prediction-lock svg {
     width: 10px;
   }
-  .mini-leaderboard {
-    padding: 14px 12px;
-  }
-  .mini-leaderboard .card-title {
-    gap: 6px;
-  }
-  .mini-leaderboard .card-title h3 {
-    font-size: 9px;
-    line-height: 1.5;
-    max-width: 80px;
-  }
-  .mini-leaderboard .card-title > svg {
-    width: 13px;
-  }
-  .mini-leaderboard .icon-tile {
-    height: 24px;
-    width: 24px;
-    flex-shrink: 0;
-  }
-  .compact-empty p {
-    font-size: 9px;
-    line-height: 1.6;
-  }
-  .compact-empty span {
-    font-size: 7px;
-    line-height: 1.8;
-    display: block;
-  }
-  .mini-rank {
-    font-size: 8px;
-    gap: 5px;
-  }
-  .mini-rank strong {
-    font-size: 9px;
-  }
-  .rank {
-    width: 19px;
-    height: 19px;
-    font-size: 8px;
-  }
-  .text-link {
-    font-size: 8px;
-  }
+  .mini-leaderboard,
   .fair-play {
-    font-size: 7px;
-    padding: 0 7px;
-    gap: 6px;
-    line-height: 1.8;
-  }
-  .fair-play svg {
-    width: 14px;
+    display: none;
   }
   .feed-column {
-    grid-row: 2;
+    grid-row: 1;
   }
   .tabs {
     gap: 32px;

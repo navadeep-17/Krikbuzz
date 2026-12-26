@@ -76,6 +76,8 @@ Operational routes: `/api/readiness` checks demo freshness and Redis separately 
 
 Additional routes: `/api/auth/me`, `/api/auth/logout`, `/api/status`, `/api/matches/:id`, `/api/matches/:id/chat` (GET history), `/api/matches/:id/predictions` (GET own predictions, authenticated), `/api/matches/:id/summaries`.
 
+The UI requests `GET /api/matches/:id?recent=1` on first load. It returns the regular match snapshot plus up to 60 recent deliveries in ascending order ending at the snapshot sequence. Each recent delivery carries only runs and wickets in its nested state. The full replay endpoint remains unchanged.
+
 A ball includes `seq`, `innings`, `over` (1-based), `label` (`0.1`, `0.1wd`), `runs` (total delivery runs), `extra`, `wicket`, `legal`, `batter`, `bowler`, `overComplete`, `inningsComplete`, `state`, `commentary`, `commentarySource`, and `createdAt`. `state.legalBalls` is the source of overs and run rate; extras never advance it.
 
 WebSocket control messages: `connected`, `commentary` (patch by seq), `chat`, `leaderboard` (invalidation) and `summary` and `replay_complete`. Replayed balls carry `replay:true`; only `ball` messages advance the client's cursor. Consumers must ignore unknown event types. No token is needed for this read-only socket; all chat and prediction writes go through authenticated HTTP routes.
@@ -94,7 +96,7 @@ AI_MODEL=gemini-2.5-flash-lite
 
 To switch to Groq, set `AI_PROVIDER=groq`, `AI_API_KEY` and an available Groq `AI_MODEL`. For OpenRouter use `AI_PROVIDER=openrouter`; for another OpenAI-compatible service also set `AI_BASE_URL`. Keys are server-only and never bundled into the client. Confirm current model availability in your provider account.
 
-- **Commentary:** a factual sentence is available immediately. The LLM chooses a ball-appropriate phrase from a bounded vocabulary, which is combined with that sentence and patched asynchronously. Invalid output or a timeout preserves the original sentence. This is constrained AI-assisted composition, deliberately trading creative freedom for strict grounding. It cannot introduce scores, historical claims or player facts.
+- **Commentary:** a factual sentence is available immediately. The LLM chooses a ball-appropriate phrase from a bounded vocabulary, which is combined with that sentence and patched asynchronously. Invalid output or a timeout preserves the original sentence. This is constrained AI-assisted composition, deliberately trading creative freedom for strict grounding. Only a phrase index is cached. The client sees figures calculated from the current delivery’s stored state, including batter figures, over totals or the innings result.
 - **Ask the match:** the LLM classifies the question into a supported intent. Application code computes all numbers from a fresh stored snapshot, never from model-generated statistics. Unknown intents and unsupported questions get a refusal. During an outage a conservative local intent matcher answers supported questions or refuses. Answers are labeled with their exact sequence snapshot.
 - **Moderation:** a local abuse guard runs first, then real AI moderation. Only a validated boolean decision allows posting. Provider failures return 503; disallowed content returns 422. The exact sliding rate limit is enforced in PostgreSQL after moderation and a user-row lock.
 - **Innings summary:** the LLM selects three distinct highlights from factually computed candidates. Invalid selections fall back to three stored-data highlights.
@@ -135,7 +137,7 @@ CI provisions PostgreSQL 17 and Redis 7, runs the same tests (including conditio
 | M7 UX                | Responsive layout, loading/empty/error states, form labels, native modal focus trap, keyboard controls, reduced motion |
 | G1 Two instances     | Redis pub/sub, DB-coordinated simulator; real two-instance execution pending CI/deployment                             |
 | G2 Summary           | Three grounded highlights selected with AI, fallback on provider errors                                                |
-| Offline/PWA          | Install manifest, complete build-generated asset precache, saved score with offline indicator                          |
+| Offline/PWA          | Install manifest, complete build-generated asset precache, saved score and 60 recent deliveries with offline indicator |
 | Wicket alerts        | Browser notifications while the app is running, with explicit permission; not server Web Push                          |
 | Voice Ask            | Speech input on supported browsers; browser permission required                                                        |
 

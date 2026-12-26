@@ -36,7 +36,7 @@ export function Chat({ messages, session, requireAuth, historyError, retry, onPo
     }
   };
   return (
-    <section className="chat panel">
+    <section tabIndex={-1} className="chat panel" id="fan-chat">
       <div className="chat-heading">
         <div>
           <MessageCircle size={19} />

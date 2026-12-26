@@ -208,3 +208,17 @@ test('outage fallback refuses unrelated questions that merely contain cricket ke
   ])
     assert.equal(fallbackIntent(question), intent);
 });
+
+test('cached phrase choices use the current ball statistics and never repeat an earlier score', async () => {
+  const ai = createAI({ provider: { enabled: true, json: async () => ({ phrase: 1 }) } });
+  let state = freshState();
+  for (let seq = 1; seq <= 6; seq++) {
+    const ball = delivery(state, { runs: 4 }, seq);
+    state = ball.state;
+    const line = await ai.commentary(ball);
+    assert.equal(line.source, 'ai-assisted');
+    if (seq === 1) assert.match(line.text, /4\/0/);
+    if (seq === 4) assert.match(line.text, /16\/0/);
+    if (seq === 6) assert.match(line.text, /24\/0/);
+  }
+});

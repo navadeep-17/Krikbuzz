@@ -16,11 +16,11 @@ export function Prediction({
   toast,
   loadError,
   loading,
+  available,
 }) {
   const s = match.state;
   const window = s.predictionWindow || predictionWindow(s, balls.at(-1)?.over || 0);
   const { innings, over } = window;
-  const available = true;
   const chosen = predictions.find((p) => p.innings === innings && p.over === over);
   const [selected, setSelected] = useState(null),
     [busy, setBusy] = useState(false),
@@ -30,6 +30,7 @@ export function Prediction({
     setError('');
   }, [over, innings]);
   const submit = async () => {
+    if (!available || busy) return;
     if (!session) {
       requireAuth();
       return;
@@ -42,16 +43,17 @@ export function Prediction({
         token: session.token,
         body: { innings, over, bucket: selected },
       });
-      reload();
+      await reload();
       toast('Your prediction is in. Let the over decide!');
     } catch (e) {
+      if (e.status === 409) await reload();
       setError(e.message);
     } finally {
       setBusy(false);
     }
   };
   return (
-    <section className="prediction panel" id="predictions">
+    <section tabIndex={-1} className="prediction panel" id="predictions">
       <div className="card-title">
         <span className="icon-tile green">
           <Target size={18} />
@@ -94,7 +96,7 @@ export function Prediction({
         {chosen
           ? 'Prediction locked in'
           : !available
-            ? 'Wait for next innings'
+            ? 'Waiting for live score'
             : !session
               ? 'Sign in to predict'
               : 'Lock my prediction'}

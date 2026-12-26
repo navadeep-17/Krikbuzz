@@ -26,7 +26,24 @@ export function createProvider({
     active = 0,
     day = Math.floor(now() / 86400000),
     dailyRequests = 0;
-  const counters = { requests: 0, cacheHits: 0, coalesced: 0, errors: 0, rejected: 0 };
+  const counters = {
+    requests: 0,
+    cacheHits: 0,
+    coalesced: 0,
+    errors: 0,
+    rejected: 0,
+    successfulResponses: 0,
+    usageResponses: 0,
+    missingUsageResponses: 0,
+    inputTokens: 0,
+    outputTokens: 0,
+    thoughtTokens: 0,
+    totalTokens: 0,
+    timeouts: 0,
+    quotaResponses: 0,
+    lastStatus: null,
+  };
+  const tokenCount = (n) => (Number.isSafeInteger(n) && n >= 0 ? n : 0);
   async function reserve() {
     const current = Math.floor(now() / 86400000);
     if (current !== day) {
@@ -91,11 +108,29 @@ export function createProvider({
                   },
             ),
           });
+          counters.lastStatus = response.status;
+          if (response.status === 429) counters.quotaResponses++;
           if (!response.ok)
             throw Object.assign(new Error('AI provider unavailable'), {
               retryable: response.status === 429 || response.status >= 500,
+              status: response.status,
             });
           const body = await response.json();
+          counters.successfulResponses++;
+          const usage = gemini ? body.usageMetadata : body.usage;
+          if (usage) {
+            counters.usageResponses++;
+            counters.inputTokens += tokenCount(
+              gemini ? usage.promptTokenCount : usage.prompt_tokens,
+            );
+            counters.outputTokens += tokenCount(
+              gemini ? usage.candidatesTokenCount : usage.completion_tokens,
+            );
+            counters.thoughtTokens += tokenCount(
+              gemini ? usage.thoughtsTokenCount : usage.completion_tokens_details?.reasoning_tokens,
+            );
+            counters.totalTokens += tokenCount(gemini ? usage.totalTokenCount : usage.total_tokens);
+          } else counters.missingUsageResponses++;
           const raw = gemini
             ? body.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('')
             : body.choices?.[0]?.message?.content;
@@ -110,6 +145,7 @@ export function createProvider({
           return value;
         } catch (error) {
           counters.errors++;
+          if (error.name === 'TimeoutError' || error.name === 'AbortError') counters.timeouts++;
           if (attempt === 1 || error.retryable === false) {
             failureUntil = now() + 15000;
             throw error;

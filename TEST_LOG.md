@@ -67,3 +67,10 @@ Not executed locally: the new Docker Redis/app fault scenario (Docker executable
 ## Release preparation
 
 Verified all jobs completed successfully in GitHub run 50848073014, including the extended-load and Redis/app recovery steps. Local dependency audit reports zero known vulnerabilities. The full reachable-history pattern scan inspected 183 blobs with no credential-pattern findings; limitations and known test fixtures are described in docs/RELEASE.md. Release-preparation backend suite passed 34 tests; desktop/mobile Playwright suite passed four scenarios including offline reload replay. Final long-gap browser scenario uses 90 seeded deliveries and rewinds the persisted cursor by 65 to verify recovery beyond the visible 60-item feed. Real Gemini and Railway checks remain pending owner credentials/approval.
+
+## 26 December 2026 — local release review
+
+- All 35 Node tests passed, including API snapshot consistency, current-ball commentary figures, 50-client fan-out and restart replay.
+- All six Playwright cases passed across desktop Chrome and emulated Pixel 7. Checks include a 360 CSS pixel viewport, shortcut navigation, offline reload with 60 feed entries, disabled offline predictions, recovery across a 65-delivery gap and a saved cursor deliberately set ahead of the server.
+- Production build, offline manifest verification (13 assets), Prettier and Git whitespace checks passed.
+- These runs used local embedded storage and provider test doubles. Real Gemini, public network latency, device notifications and production uptime remain unverified.

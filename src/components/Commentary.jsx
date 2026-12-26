@@ -30,7 +30,7 @@ export function Commentary({ balls, match }) {
       <div className="over-summary">
         <div>
           <span className="over-summary-label">OVER {over}</span>
-          <strong>{current.reduce((n, b) => n + b.runs, 0)} runs</strong>
+          <strong>{balls.at(-1)?.completedOverRuns ?? s.overRuns} runs</strong>
         </div>
         <div className="over-balls">
           {current.map((b) => (

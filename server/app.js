@@ -255,7 +255,21 @@ export async function createApp({
     );
     res.json({ matches: rows.map(matchJSON) });
   });
-  app.get('/api/matches/:id', match, (req, res) => res.json(matchJSON(req.match)));
+  app.get('/api/matches/:id', match, async (req, res) => {
+    const snapshot = matchJSON(req.match);
+    // Pin the feed to the score cursor. Later deliveries arrive over the socket.
+    if (req.query.recent === '1') {
+      const { rows } = await db.query(
+        'SELECT payload FROM balls WHERE match_id=$1 AND seq<=$2 ORDER BY seq DESC LIMIT 60',
+        [snapshot.id, snapshot.seq],
+      );
+      snapshot.recent = rows.reverse().map(({ payload }) => {
+        const { state, ...ball } = payload;
+        return { ...ball, state: { runs: state.runs, wickets: state.wickets } };
+      });
+    }
+    res.json(snapshot);
+  });
   app.get(
     '/api/matches/:id/balls',
     concurrencyGate(4),
@@ -322,7 +336,7 @@ export async function createApp({
   });
   app.get('/api/matches/:id/leaderboard', match, async (req, res) => {
     const { rows } = await db.query(
-      'SELECT u.id,u.name,u.name_approved,COALESCE(SUM(p.points),0)::int AS points,COUNT(*) FILTER (WHERE p.points=10)::int AS correct FROM predictions p JOIN users u ON u.id=p.user_id WHERE p.match_id=$1 GROUP BY u.id,u.name,u.name_approved ORDER BY points DESC,correct DESC,u.name LIMIT 50',
+      'SELECT u.id,u.name,u.name_approved,COALESCE(SUM(p.points),0)::int AS points,COUNT(*) FILTER (WHERE p.points=10)::int AS correct FROM predictions p JOIN users u ON u.id=p.user_id WHERE p.match_id=$1 GROUP BY u.id,u.name,u.name_approved ORDER BY points DESC,correct DESC,u.name,u.id LIMIT 50',
       [req.params.id],
     );
     res.json({ leaderboard: rows.map((r, i) => ({ ...r, name: publicName(r), rank: i + 1 })) });

@@ -4,38 +4,47 @@ import React, { useState, useEffect, useRef } from 'react';
 
 import { apiRoot, matchId, readStorage } from '../config.js';
 export function useLive(onMessage) {
-  const [match, setMatch] = useState(() => readStorage('krikbuzz-score'));
-  const [balls, setBalls] = useState([]),
+  const [cached] = useState(() => {
+    const saved = readStorage('krikbuzz-score');
+    if (
+      saved?.id !== matchId ||
+      !Number.isSafeInteger(saved.seq) ||
+      saved.seq < 0 ||
+      !saved.state?.batters ||
+      !saved.state?.bowlers ||
+      !saved.teams?.[saved.state.batting]
+    )
+      return null;
+    return saved;
+  });
+  const [match, setMatch] = useState(cached);
+  const [balls, setBalls] = useState(() =>
+      Array.isArray(cached?.recent)
+        ? cached.recent.filter((b) => b?.state && b.seq <= cached.seq).slice(-60)
+        : [],
+    ),
     [connection, setConnection] = useState('connecting');
   const [error, setError] = useState(''),
     [status, setStatus] = useState(null);
   const handler = useRef(onMessage);
   handler.current = onMessage;
+  // Persist the score and its visible history atomically, once catch-up finishes.
+  useEffect(() => {
+    if (!match || connection === 'syncing') return;
+    try {
+      localStorage.setItem('krikbuzz-score', JSON.stringify({ ...match, recent: balls }));
+    } catch {}
+  }, [match, balls, connection]);
   useEffect(() => {
     let stopped = false,
       socket,
       retry,
       failures = 0,
-      seq = 0,
-      initialized = false,
-      lastMessage = Date.now();
-    const persisted = readStorage('krikbuzz-score');
-    if (
-      persisted?.id === matchId &&
-      Number.isSafeInteger(persisted.seq) &&
-      persisted.seq >= 0 &&
-      persisted.state
-    ) {
-      seq = persisted.seq;
-      initialized = true;
-    }
+      seq = cached?.seq ?? 0,
+      initialized = !!cached,
+      lastMessage = Date.now(),
+      initializing = false;
     const controller = new AbortController();
-    const save = (next) => {
-      setMatch(next);
-      try {
-        localStorage.setItem('krikbuzz-score', JSON.stringify(next));
-      } catch {}
-    };
     function receive(event) {
       if (stopped) return;
       let message;
@@ -54,14 +63,13 @@ export function useLive(onMessage) {
           return;
         }
         seq = message.seq;
-        setMatch((previous) => {
-          const next = { ...previous, state: message.state, seq };
-          try {
-            localStorage.setItem('krikbuzz-score', JSON.stringify(next));
-          } catch {}
-          return next;
-        });
-        setBalls((previous) => [...previous, message].slice(-60));
+        const { state, ...ball } = message;
+        setMatch((previous) => ({ ...previous, state, seq: message.seq }));
+        setBalls((previous) =>
+          [...previous, { ...ball, state: { runs: state.runs, wickets: state.wickets } }].slice(
+            -60,
+          ),
+        );
       }
       if (message.type === 'commentary')
         setBalls((previous) =>
@@ -120,20 +128,24 @@ export function useLive(onMessage) {
         setConnection('offline');
         return;
       }
-      if (initialized) {
+      if (initializing) return;
+      // A restored database can have a lower cursor. Recheck after failed upgrades,
+      // but never advance a valid saved cursor past unprocessed deliveries.
+      if (initialized && failures < 2) {
         openSocket();
         return;
       }
+      initializing = true;
       try {
-        const m = await api(apiRoot, { signal: controller.signal });
-        const history = await api(`${apiRoot}/balls?since=${Math.max(0, m.seq - 40)}`, {
+        const { recent, ...snapshot } = await api(apiRoot + '?recent=1', {
           signal: controller.signal,
         });
         if (stopped) return;
-        const latest = history.balls.at(-1);
-        seq = latest?.seq || m.seq;
-        save(latest ? { ...m, state: latest.state, seq } : m);
-        setBalls(history.balls.slice(-60));
+        if (!initialized || snapshot.seq < seq) {
+          seq = snapshot.seq;
+          setMatch(snapshot);
+          setBalls(recent);
+        }
         initialized = true;
         setError('');
         openSocket();
@@ -142,6 +154,8 @@ export function useLive(onMessage) {
           setError(e.message);
           schedule();
         }
+      } finally {
+        initializing = false;
       }
     }
     const offline = () => {
@@ -176,6 +190,6 @@ export function useLive(onMessage) {
       window.removeEventListener('online', online);
       socket?.close();
     };
-  }, []);
+  }, [cached]);
   return { match, balls, connection, error, status };
 }

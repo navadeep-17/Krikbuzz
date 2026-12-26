@@ -8,12 +8,17 @@ export function Scoreboard({ match, balls, connection }) {
   const current = balls
     .filter((b) => b.innings === s.innings && b.over === (balls.at(-1)?.over || 1))
     .slice(-8);
-  const active = Object.values(s.batters)
-    .filter((b) => !b.out)
-    .slice(-2);
+  const active = [s.striker, s.nonStriker]
+    .map((index) => team.players[index])
+    .filter(Boolean)
+    .map((name) => s.batters[name] || { name, runs: 0, balls: 0 });
   const bowler = balls.at(-1)?.bowler;
   return (
-    <section className="scoreboard" aria-label="Live scoreboard">
+    <section tabIndex={-1} className="scoreboard" id="live-score" aria-label="Live scoreboard">
+      <span className="sr-only" role="status" aria-atomic="true">
+        {connection === 'live' &&
+          `${team.name}, ${s.runs} for ${s.wickets} after ${s.overs} overs.`}
+      </span>
       <div className="scoreboard-glow" />
       <div className="score-topline">
         <div>

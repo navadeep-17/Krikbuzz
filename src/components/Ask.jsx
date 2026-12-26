@@ -44,7 +44,7 @@ export function Ask({ session, requireAuth, enabled }) {
     r.start();
   };
   return (
-    <section className="ask panel">
+    <section tabIndex={-1} className="ask panel" id="ask-match">
       <div className="card-title">
         <span className="icon-tile purple">
           <Sparkles size={18} />
