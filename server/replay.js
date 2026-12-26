@@ -39,11 +39,14 @@ export async function streamBalls(
       first = true;
     while (!cancelled && cursor < watermark) {
       const { rows } = await db.query(
-        'SELECT seq,payload FROM balls WHERE match_id=$1 AND seq>$2 AND seq<=$3 ORDER BY seq LIMIT $4',
+        'SELECT seq,payload::text AS payload FROM balls WHERE match_id=$1 AND seq>$2 AND seq<=$3 ORDER BY seq LIMIT $4',
         [matchId, cursor, watermark, batchSize],
       );
       if (!rows.length) break;
-      const chunk = rows.map((row) => JSON.stringify(row.payload)).join(',');
+      // The database already holds JSON text, so replay never parses and re-encodes it.
+      const chunk = rows
+        .map((row) => (typeof row.payload === 'string' ? row.payload : JSON.stringify(row.payload)))
+        .join(',');
       if (!(await write((first ? '' : ',') + chunk))) break;
       first = false;
       cursor = rows.at(-1).seq;

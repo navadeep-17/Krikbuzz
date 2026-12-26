@@ -1,29 +1,59 @@
 import { randomUUID } from 'node:crypto';
+import { log } from './log.js';
+import { analyse } from '../shared/analysis.js';
 import { TEAMS } from './cricket.js';
-export function inningsHighlights(ball) {
+import { inningsDeliveries } from './innings.js';
+const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+/** Candidate facts for an innings report. The model may only choose between these. */
+export function inningsHighlights(ball, deliveries = null) {
   const s = ball.state;
-  const batters = Object.values(s.batters).sort((a, b) => b.runs - a.runs);
+  const batters = Object.values(s.batters).sort((a, b) => b.runs - a.runs || a.balls - b.balls);
   const leaders = batters.filter((b) => b.runs === batters[0]?.runs);
+  const fours = batters.reduce((n, b) => n + b.fours, 0),
+    sixes = batters.reduce((n, b) => n + b.sixes, 0);
   const candidates = [
     `${TEAMS[s.batting].name} finished on ${s.runs}/${s.wickets} in ${s.overs} overs.`,
-    leaders.length
-      ? `${leaders.map((b) => b.name).join(' and ')} ${leaders.length > 1 ? 'jointly led' : 'led'} with ${leaders[0].runs} runs${leaders.length > 1 ? ' each' : ''}.`
-      : 'No batter faced a delivery.',
-    `${batters.reduce((n, b) => n + b.fours, 0)} fours and ${batters.reduce((n, b) => n + b.sixes, 0)} sixes in the innings.`,
+    leaders.length === 1
+      ? `${leaders[0].name} top-scored with ${leaders[0].runs} from ${count(leaders[0].balls, 'ball')}.`
+      : leaders.length
+        ? `${leaders.map((b) => b.name).join(' and ')} jointly led with ${count(leaders[0].runs, 'run')} each.`
+        : 'No batter faced a delivery.',
+    `${count(fours, 'four')} and ${sixes} ${sixes === 1 ? 'six' : 'sixes'} came in the innings.`,
   ];
-  const bowlers = Object.values(s.bowlers).sort((a, b) => b.wickets - a.wickets || a.runs - b.runs);
-  if (bowlers.length)
+  if (s.result) candidates.unshift(`${s.result.text}.`);
+  const best = Object.values(s.bowlers).sort((a, b) => b.wickets - a.wickets || a.runs - b.runs)[0];
+  if (best?.wickets)
     candidates.push(
-      `${bowlers[0].name} took ${bowlers[0].wickets} wickets for ${bowlers[0].runs} runs.`,
+      `${best.name} took ${count(best.wickets, 'wicket')} for ${count(best.runs, 'run')}.`,
     );
-  candidates.push(`The final over contributed ${ball.completedOverRuns} runs.`);
-  return candidates;
+  candidates.push(`The final over contributed ${count(ball.completedOverRuns, 'run')}.`);
+  if (deliveries?.length) {
+    const { overs, partnerships } = analyse(deliveries);
+    const stand = [...partnerships].sort((a, b) => b.runs - a.runs)[0];
+    if (stand?.runs && Object.keys(stand.batters).length === 2)
+      candidates.push(
+        `${Object.keys(stand.batters).join(' and ')} added ${stand.runs} for wicket ${stand.wicket}, the best stand of the innings.`,
+      );
+    const powerplay = overs.find((o) => o.over === 6 && o.complete);
+    if (powerplay)
+      candidates.push(`The powerplay produced ${powerplay.total}/${powerplay.wicketsTotal}.`);
+    const big = [...overs].sort((a, b) => b.runs - a.runs)[0];
+    candidates.push(`Over ${big.over} was the most expensive, costing ${count(big.runs, 'run')}.`);
+  }
+  return [...new Set(candidates)];
 }
+
+export function inningsHeadline(ball) {
+  const s = ball.state;
+  return s.result?.text || `${TEAMS[s.batting].name} finish on ${s.runs}/${s.wickets}`;
+}
+
 export function createAIWorker(
   db,
   hub,
   ai,
-  { concurrency = 2, leaseMs = 15000, retryMs = 30000, maxAttempts = 5 } = {},
+  { concurrency = 2, leaseMs = 15000, retryMs = 30000, maxAttempts = 5, staleAfter = 240 } = {},
 ) {
   const owner = randomUUID();
   let timer,
@@ -37,13 +67,18 @@ export function createAIWorker(
         result = await ai.commentary(job.payload);
         fallback = ai.enabled && result.source === 'template';
       } else {
-        const candidates = inningsHighlights(job.payload);
+        const { innings, seq } = job.payload;
+        const candidates = inningsHighlights(
+          job.payload,
+          await inningsDeliveries(db, job.match_id, innings, seq),
+        );
         result = ai.summary
           ? await ai.summary(candidates)
           : { highlights: candidates.slice(0, 3), source: 'stored-data' };
         fallback = ai.enabled && !!ai.summary && result.source === 'stored-data';
       }
-      let committed = false;
+      let committed = false,
+        changed = true;
       await db.transaction(async (tx) => {
         // A worker whose lease was reclaimed must never overwrite a newer result.
         const {
@@ -54,12 +89,19 @@ export function createAIWorker(
         );
         if (owned?.owner !== owner || owned.status !== 'running') return;
         if (job.kind === 'commentary') {
-          await tx.query(
-            "UPDATE balls SET payload=jsonb_set(jsonb_set(payload,'{commentary}',$1::jsonb),'{commentarySource}',$2::jsonb) WHERE match_id=$3 AND seq=$4",
-            [JSON.stringify(result.text), JSON.stringify(result.source), job.match_id, job.seq],
-          );
+          // Unchanged wording needs neither a row rewrite nor a broadcast.
+          changed = result.text !== job.payload.commentary;
+          if (changed)
+            await tx.query(
+              "UPDATE balls SET payload=jsonb_set(jsonb_set(payload,'{commentary}',$1::jsonb),'{commentarySource}',$2::jsonb) WHERE match_id=$3 AND seq=$4",
+              [JSON.stringify(result.text), JSON.stringify(result.source), job.match_id, job.seq],
+            );
         } else {
-          const summary = { innings: job.payload.innings, ...result };
+          const summary = {
+            innings: job.payload.innings,
+            headline: inningsHeadline(job.payload),
+            ...result,
+          };
           await tx.query(
             'INSERT INTO summaries(match_id,innings,payload) VALUES($1,$2,$3) ON CONFLICT(match_id,innings) DO UPDATE SET payload=EXCLUDED.payload',
             [job.match_id, job.payload.innings, JSON.stringify(summary)],
@@ -79,7 +121,7 @@ export function createAIWorker(
         );
         committed = true;
       });
-      if (committed)
+      if (committed && changed)
         await hub.publish(
           job.match_id,
           job.kind === 'commentary'
@@ -89,9 +131,15 @@ export function createAIWorker(
                 commentary: result.text,
                 commentarySource: result.source,
               }
-            : { type: 'summary', innings: job.payload.innings, ...result },
+            : {
+                type: 'summary',
+                innings: job.payload.innings,
+                headline: inningsHeadline(job.payload),
+                ...result,
+              },
         );
-    } catch {
+    } catch (error) {
+      log.warn('AI job deferred', { kind: job.kind, error: error.message });
       // A failed DB write is recovered by the expiring lease. Provider failures use bounded retries.
       try {
         await db.query(
@@ -113,12 +161,18 @@ export function createAIWorker(
     running = (async () => {
       const jobs = await db.transaction(async (tx) => {
         const now = Date.now();
+        // After a long outage the newest balls matter most, and wording for balls that have
+        // scrolled away is not worth a provider call: their factual line simply stays.
+        await tx.query(
+          "UPDATE ai_jobs j SET status='failed',owner=NULL,lease_until=0 FROM matches m WHERE m.id=j.match_id AND j.kind='commentary' AND j.status='pending' AND j.seq<m.seq-$1",
+          [staleAfter],
+        );
         await tx.query(
           "UPDATE ai_jobs SET status='failed',owner=NULL,lease_until=0 WHERE status='running' AND lease_until<=$1 AND attempts>=$2",
           [now, maxAttempts],
         );
         const { rows } = await tx.query(
-          "SELECT * FROM ai_jobs WHERE attempts<$3 AND ((status='pending' AND available_at<=$1) OR (status='running' AND lease_until<=$1)) ORDER BY seq,kind LIMIT $2 FOR UPDATE SKIP LOCKED",
+          "SELECT * FROM ai_jobs WHERE attempts<$3 AND ((status='pending' AND available_at<=$1) OR (status='running' AND lease_until<=$1)) ORDER BY kind DESC,seq DESC LIMIT $2 FOR UPDATE SKIP LOCKED",
           [now, concurrency, maxAttempts],
         );
         const claimed = [];
@@ -139,7 +193,7 @@ export function createAIWorker(
       });
       await Promise.all(jobs.map(run));
     })()
-      .catch(() => {})
+      .catch((error) => log.warn('AI worker poll failed', { error: error.message }))
       .finally(() => {
         running = null;
       });

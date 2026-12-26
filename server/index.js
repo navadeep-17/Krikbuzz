@@ -3,7 +3,11 @@ if (existsSync('.env')) process.loadEnvFile('.env');
 const { openDB } = await import('./db.js');
 const { createApp } = await import('./app.js');
 const { hashPassword } = await import('./auth.js');
+const { log } = await import('./log.js');
 const { randomUUID } = await import('node:crypto');
+process.on('unhandledRejection', (error) =>
+  log.error('Unhandled rejection', { error: error?.message || String(error) }),
+);
 if (process.env.NODE_ENV === 'production') {
   if (!process.env.REDIS_URL) throw new Error('Production requires REDIS_URL');
   if (
@@ -19,7 +23,7 @@ async function provision(email, password, name, role) {
   if (password.length < 12)
     throw new Error('Provisioned passwords must be at least 12 characters.');
   await db.query(
-    'INSERT INTO users(id,email,name,password,role) VALUES($1,$2,$3,$4,$5) ON CONFLICT(email) DO NOTHING',
+    'INSERT INTO users(id,email,name,password,role,name_approved) VALUES($1,$2,$3,$4,$5,TRUE) ON CONFLICT(email) DO NOTHING',
     [randomUUID(), email.toLowerCase(), name, await hashPassword(password), role],
   );
 }
@@ -31,7 +35,7 @@ if (process.env.SEED_DEMO_USERS === 'true' && process.env.NODE_ENV !== 'producti
 const runtime = await createApp({ db });
 const port = Number(process.env.PORT || 3000);
 runtime.server.listen(port, '0.0.0.0', () =>
-  console.log(`Krikbuzz Live is listening on http://localhost:${port}`),
+  log.info(`Krikbuzz Live is listening on http://localhost:${port}`),
 );
 let closing = false;
 for (const signal of ['SIGTERM', 'SIGINT'])

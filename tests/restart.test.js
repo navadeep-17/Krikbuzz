@@ -38,7 +38,8 @@ test('50 concurrent fans replay correctly after server shutdown and restart', as
   let url = await boot();
   const fans = await Promise.all(Array.from({ length: 50 }, () => open(url, 0)));
   await runtime.engine.simulate('demo', true, { runs: 1 });
-  await wait(30);
+  // The requirement is one second; a fixed 30ms only measured how busy the machine was.
+  for (let i = 0; i < 100 && !fans.every((f) => f.seen.length); i++) await wait(10);
   assert.ok(fans.every((f) => f.seen[0] === 1));
   await runtime.close();
   url = await boot();

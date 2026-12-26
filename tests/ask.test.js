@@ -33,7 +33,7 @@ test('extended match answers derive rates, extras, overs and historical analysis
   ]);
   const ask = (q) => answerQuestion(db, 'demo', q, ai);
   assert.match((await ask("What is Rohit Sharma's strike rate?")).answer, /200.00/);
-  assert.match((await ask("What is Pat Cummins' economy?")).answer, /enough data/); // possessive plural unsupported, never guessed
+  assert.match((await ask("What is Pat Cummins' economy?")).answer, /economy 13\.00/);
   assert.match((await ask('Pat Cummins economy')).answer, /13.00/);
   assert.match((await ask('How many extras?')).answer, /1 extras.*Wides: 1/);
   assert.match((await ask('Highest-scoring over')).answer, /over 1 scored 13/);

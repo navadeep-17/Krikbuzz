@@ -55,10 +55,14 @@ async function connect(fan, index) {
   ]);
 }
 try {
-  for (let index = 0; index < clients; index++) {
-    const fan = { seq: initial.seq, seen: [], latencies: [] };
-    fans.push(fan);
-    await connect(fan, index);
+  for (let index = 0; index < clients; index += 25) {
+    const batch = Array.from({ length: Math.min(25, clients - index) }, (_, i) => index + i);
+    await Promise.all(
+      batch.map((i) => {
+        fans[i] = { seq: initial.seq, seen: [], latencies: [] };
+        return connect(fans[i], i);
+      }),
+    );
   }
   await wait(duration / 3);
   const reconnecting = fans
@@ -95,8 +99,11 @@ try {
         JSON.stringify(fan.seen.filter((seq) => seq <= snapshot.seq)) === JSON.stringify(expected),
     ),
     allCaughtUp: fans.every((fan) => fan.seq >= snapshot.seq),
+    liveSamples: latencies.length,
     maxLiveLatencyMs: latencies.at(-1),
+    p50LiveLatencyMs: latencies[Math.floor(latencies.length * 0.5)],
     p95LiveLatencyMs: latencies[Math.floor(latencies.length * 0.95)],
+    p99LiveLatencyMs: latencies[Math.floor(latencies.length * 0.99)],
   };
   console.log(JSON.stringify(result, null, 2));
   if (
