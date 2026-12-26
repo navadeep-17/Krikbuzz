@@ -8,12 +8,12 @@ No real provider credentials were supplied during development. No live Gemini or
 
 ## Runtime AI integration
 
-| Feature         | Data sent                                      | Model decision            | Grounding / failure behavior                                                                     |
-| --------------- | ---------------------------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------ |
-| Commentary      | Delivery outcome and allowed phrase candidates | A validated phrase index  | Factual base sentence comes from the delivery; timeout/invalid index uses labeled template       |
-| Ask the match   | Question and supported intent list             | One allowlisted intent    | Code computes fresh stored numbers; unsupported requests refused; outage matcher is conservative |
-| Chat moderation | Message text                                   | Strict boolean allow/deny | Local abuse guard first; deny → 422; provider failure → 503 without insertion                    |
-| Innings summary | Computed factual highlight candidates          | Three distinct indices    | Only supplied facts can appear; outage chooses first three candidates                            |
+| Feature                  | Data sent                                                                    | Model output                   | Grounding and failure behaviour                                                                    |
+| ------------------------ | ---------------------------------------------------------------------------- | ------------------------------ | -------------------------------------------------------------------------------------------------- |
+| Commentary               | A description of the situation and the allowed placeholders. No player names | Sentences with placeholders    | Digits, names and unsupported claims rejected; code fills the facts; labelled templates on failure |
+| Ask the match            | The question, supported lookups and the two squads                           | A query plan                   | Plan checked against the question's own words; code computes the answer or refuses                 |
+| Chat and name moderation | The text only                                                                | Allow or deny, with a category | Local screen first; an outage posts nothing                                                        |
+| Innings report           | Computed facts                                                               | Three positions in the list    | Only those facts can appear; first three used on failure                                           |
 
 The primary provider is Gemini, configured server-side through environment variables. Groq, OpenRouter and compatible APIs can be substituted. Provider caching, finite timeouts, one transient retry, a short circuit breaker and bounded commentary concurrency reduce latency and cost. Commentary and summaries run after ball commit/broadcast.
 
@@ -39,3 +39,13 @@ AI coding assistance corrected persisted-cursor reload recovery, added display-n
 ## 26 December 2026 review
 
 Codex assisted with the mobile layout and navigation, offline history, WebSocket recovery, constrained commentary, regression tests and documentation. Commentary now offers the provider delivery-specific context such as the batter's figures or completed over total. A cached choice stores only the validated phrase index, and the application renders it against the current ball. Local checks used test adapters. No real provider calls were made during this review.
+
+## 26 December 2026: match centre rebuild
+
+Claude Code (Claude Opus 5.6) carried out this pass from the owner's written brief: the interface redesign, two-innings match engine, reworked hub, push alerts, commentary and Ask pipelines, tests and documentation. A separate AI agent then reviewed the change as an evaluator would; its findings are in TEST_LOG.md.
+
+The typeface is Archivo (SIL Open Font License, licence included). The crests, ball mark and icons are original drawings.
+
+No real Gemini request was made. Automated tests use stand-in providers that production code never loads. The current model name and prices came from Google's public documentation and need confirming in the owner's account.
+
+Submitted work should be described as built with AI coding assistance.

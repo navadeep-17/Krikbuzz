@@ -1,117 +1,153 @@
 # Architecture
 
-## System layout
+One rule explains most of the design: **PostgreSQL holds the truth, and everything else is allowed to fail.** Redis makes delivery fast, the AI makes the words better, the browser cache makes offline work. Losing any of them costs speed or polish, never a ball.
+
+## System
 
 ```mermaid
-flowchart TD
-    F[React mobile web client / offline shell]
-    A[Node HTTP API + WebSocket hub]
-    B[Second Node replica, optional]
-    P[(PostgreSQL: durable source of truth)]
-    R[(Redis: pub/sub + request limits)]
-    S[Timer on each replica]
-    W[Leased AI job workers in each app replica]
-    L[AI provider adapter: Gemini / Groq / compatible]
-    F -->|Bearer-authenticated writes + public reads| A
-    A -->|Ordered delivery stream + commentary patches| F
-    F -.->|Load balanced sockets| B
-    A <-->|Transactions + replay| P
-    B <-->|Transactions + replay| P
-    A <-->|Live notifications| R
-    B <-->|Live notifications| R
-    S -->|Row lock + persisted next_ball_at| P
-    P <-->|Persisted jobs / SKIP LOCKED claims| W
-    W -->|Async commentary and summary| L
-    A -->|Bounded intent and moderation calls| L
+flowchart LR
+    F[Browser: React, service worker] -->|HTTP| A[Node process]
+    A -->|WebSocket| F
+    F -.->|or| B[Another Node process]
+    A <-->|row lock, balls, picks, jobs| P[(PostgreSQL)]
+    B <-->|same| P
+    A <-->|pub/sub, limits| R[(Redis)]
+    B <-->|same| R
+    A -->|query plans, moderation, wording| L[Gemini or compatible]
+    A -->|encrypted wicket alerts| W[Browser push services]
 ```
 
-One Docker image serves the compiled frontend, API and WebSocket endpoint, keeping everything on a single origin. PostgreSQL and Redis run as separate services. Every application replica has a timer; a locked match row and the persisted next-delivery deadline determine which timer may produce the next ball. There is no per-replica simulator ownership that could create duplicate deliveries. A replica crash does not leave a simulator leader lease that must expire. An atomic bootstrap flag ensures concurrent starts seed the demo only once.
+Each process serves the client, API and socket, runs the simulator timer, and runs the AI and push workers. There is no leader.
 
 ## Data model
 
-| Table         | Key / fields                                                       | Purpose                                                                                      |
-| ------------- | ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
-| `users`       | `id`, unique `email`, `name`, salted password hash, checked `role` | Accounts and server-authoritative roles                                                      |
-| `sessions`    | digest of random bearer token, `user_id`, expiry                   | Revocable, 7-day login sessions; no raw tokens in DB                                         |
-| `matches`     | `id`, `seq`, JSONB score state, `next_ball_at`                     | Authoritative match snapshot and simulator coordination                                      |
-| `balls`       | composite `(match_id,seq)`, innings, over, JSONB payload           | Immutable delivery identity and replayable score snapshots; commentary fields may be patched |
-| `predictions` | `id`, match/user/innings/over, bucket, actual, points              | Unique `(match,user,innings,over)` prevents duplicate picks                                  |
-| `chat`        | `id`, match/user, text, timestamp                                  | Moderated messages, history, indexed sliding rate checks                                     |
-| `summaries`   | `(match_id,innings)`, JSONB summary                                | Three persisted highlights per completed innings                                             |
+| Table                               | Key                                   | Holds                                                 |
+| ----------------------------------- | ------------------------------------- | ----------------------------------------------------- |
+| `matches`                           | `id`                                  | Current `seq`, score state, `next_ball_at`            |
+| `balls`                             | `(match_id, seq)`                     | Every delivery with the full score after it           |
+| `predictions`                       | unique `(match, user, innings, over)` | Bucket, points, actual runs, `cancelled`              |
+| `chat`, `users`, `sessions`         | `id`, `id`, token digest              | Messages, accounts, revocable logins                  |
+| `summaries`                         | `(match_id, innings)`                 | Headline and exactly three highlights                 |
+| `ai_jobs`                           | `(match_id, seq, kind)`               | Durable work with lease, owner and attempts           |
+| `commentary_templates`              | situation and text                    | AI-written wording, reused across balls and restarts  |
+| `push_subscriptions`, `push_events` | endpoint; `(match_id, seq)`           | Who wants alerts, and which wickets have been claimed |
+| `app_settings`                      | `key`                                 | Generated VAPID keys                                  |
 
-`ai_jobs` stores `(match_id,seq,kind)`, status, attempt count, availability, lease expiry and owner. Jobs reference stored balls and are inserted in the same transaction, with indexed ready-job lookup. Predictions also store `cancelled` and `actual_runs`; the match row holds a one-time bootstrap claim.
+Schema changes are numbered files in `server/migrations`, applied once under an advisory lock. The first is the original schema unchanged, so existing databases upgrade in place and keep all their data.
 
-All queries use bound parameters. Schema creation runs in a transaction guarded by a PostgreSQL advisory lock so concurrent replica starts do not race migrations. Future schema evolution should use explicit versioned migrations before changes are deployed to a populated database.
+Innings numbers rise forever. Odd is a first innings, even is the chase, and the match number is `ceil(innings / 2)`. That keeps predictions unique for the life of the demo without a new column.
 
-The state holds total runs, wickets, legal deliveries, striker/non-striker indices, batter totals, bowler figures and current-over runs. Only legal deliveries increment legal-ball counts; `overs = floor(n/6) + '.' + n%6`, and `runRate = runs * 6 / n`. A wide/no-ball contributes an extra run and a delivery event with a new sequence, without consuming a legal ball. The deliberately limited simulator generates wides/no-balls only as one-run extras with no bat runs or wickets; it does not claim a complete cricket scoring rules engine (e.g. byes, run-outs, free-hit dismissals, DLS). Its generated outcomes have internally consistent scores.
+## Bowling a ball
 
-The demo alternates batting teams after 120 legal balls or 10 wickets, increments `innings`, and retains the per-match sequence. These are continuing exhibition innings, not independent scored games with chase targets or declared winners. Seed deliveries are simulated historical events, not fabricated fan chat, users or leaderboard results.
+One transaction: lock the match row, check `next_ball_at` against the database clock, work out the next state, insert the ball, settle or void predictions if the over or innings ended, queue AI and push work, commit. Then broadcast.
 
-## Delivery transaction
+Every process runs the timer. Only one can hold the row lock, and the next sees the deadline has moved. So two processes cannot bowl twice, and if one dies the other carries on at the next tick. The interval is capped at 2.9 seconds to leave room for jitter inside the three-second requirement.
 
-1. Lock the match row with `SELECT ... FOR UPDATE`.
-2. For timer-driven calls, verify `next_ball_at` has passed. Admin calls explicitly advance one delivery.
-3. Start a new innings if the previous one ended, derive the next legal score state, and assign `seq + 1`.
-4. Insert the delivery and update the authoritative snapshot/deadline in one transaction.
-5. If an over ended, settle matching unscored predictions inside that transaction.
-6. Insert durable AI jobs and, on innings completion, an immediate factual summary; cancel picks for unplayed overs. Commit, then broadcast locally and notify Redis without waiting for a Redis acknowledgment.
-7. Independently claim queued AI work with expiring leases, request bounded commentary/summary decisions, and transactionally patch the stored result plus job status. Publish patches after commit.
+If a process dies between commit and broadcast, the ball is in the log and the recovery poll below finds it.
 
-A failed transaction broadcasts nothing. A process that dies after commit but before publish leaves a valid ball in PostgreSQL. Hub polling discovers it. Slow or broken AI never appears on the critical score path. PostgreSQL outages stop progression rather than inventing unpersisted deliveries; the health route returns 503.
+## Realtime and reconnection
 
-## Reconnection and ordering
+```mermaid
+sequenceDiagram
+    participant C as Browser (cursor 120)
+    participant H as Hub
+    participant P as PostgreSQL
+    participant R as Redis
+    C->>H: /ws?since=120
+    H-->>C: connected, latestSeq 180
+    H->>P: balls after 120, in batches
+    Note over H: Ball 181 arrives: mark socket dirty, do not send
+    P-->>H: 121…180
+    H-->>C: 121…180, marked replay
+    H->>P: dirty, so read again after 180
+    H-->>C: 181
+    H-->>C: replay_complete
+    R->>H: ball 182
+    H-->>C: 182, exactly cursor + 1, sent directly
+```
 
-The client stores the latest applied ball sequence and reconnects to `/ws?matchId=demo&since=N`. On first load, an optional `recent=1` query returns the last 60 deliveries at or before the match snapshot sequence. This avoids a second, potentially unbounded HTTP replay request on startup. The browser saves the score and compact feed together for offline reload. After repeated connection failures it checks the server sequence again. Only a lower server sequence replaces the saved cursor, allowing recovery after a database reset. A valid saved cursor always resumes contiguous replay.
+Each socket has a cursor and at most one pump reading the log. A live ball is sent directly only when it is exactly `cursor + 1`. Older ones are dropped, and anything else marks the socket dirty so the pump reads the log. No path can skip, repeat or reorder a ball.
 
-Each socket has a cursor and a single replay pump. Replay queries `(match_id, seq > cursor)` in ascending batches of 500. While that pump is active, incoming live notifications mark it dirty instead of sending balls around it. The pump keeps draining the database until caught up. Identical concurrent replay cursors share one database batch read and serialization. Live messages are serialized once per fan-out. When idle, the hub sends a live ball directly only when its sequence is exactly `cursor + 1`. Older/duplicate events are ignored; a future sequence triggers replay. This means live notifications can never jump ahead of a missed delivery.
+- **Slow clients:** the pump waits for the socket to drain, so a long replay is paced instead of cut off.
+- **Lost notifications:** every 500 ms the hub compares sockets with the stored sequence and restarts the pump for any that are behind. This is what covers a Redis outage.
+- **Client:** it applies only `cursor + 1`. A gap makes it reconnect from the cursor. Backoff has full jitter, silence for 12 seconds counts as a dead connection, and the cursor is saved so a reload resumes too.
+- **Redis returns:** `resync` tells clients to refetch chat and standings, which are not in the ball log.
 
-The transition out of the replay pump happens synchronously without an intervening await after its final dirty check, so there is no asynchronous subscribe/replay gap. Every committed ball discovered during or after replay is either in the current query result, triggers a dirty pass, or is found by recovery polling.
+## Predictions
 
-Redis pub/sub is an acceleration path rather than the durable event log. A 500 ms PostgreSQL recovery poll checks active sockets against persisted match cursors and repairs missed notifications. Pub/sub events carry an origin identifier to avoid repeating local broadcasts. Socket buffers over 1 MiB are closed with 1013 so a slow client reconnects and replays rather than consuming unlimited process memory. Ping/pong heartbeats remove dead sockets. The server permits at most 10,000 sockets per instance and rejects invalid/forward cursors.
+```mermaid
+stateDiagram-v2
+    [*] --> Open: previous over starts
+    Open --> Picked: insert under the match lock
+    Picked --> Settled: over ends, 10 / 3 / 0
+    Picked --> Void: innings ends first
+    Open --> Closed: first ball of the over, extras included
+```
 
-A `replay_complete` control message moves the client from “Catching up” to “Live”; replayed deliveries are labeled so they do not trigger old wicket notifications. Online/offline listeners, jittered reconnect backoff and a stalled-stream watchdog drive recovery. The client advances its cursor only on a new contiguous `ball`; commentary, chat and invalidations do not advance it. The UI keeps the most recent 60 deliveries for memory control; the HTTP endpoint and server replay retain the complete ball history. On a reconnect the client refreshes persisted chat history and leaderboard/prediction state.
+A pick takes the same row lock as a ball, so it lands wholly before or wholly after the ball that closes the over. The unique constraint settles two picks racing each other. `shared/predictions.js` works out the open over for the server, the simulator and the browser alike.
 
-## Prediction locking and scoring
+Points are never stored as a running total. The leaderboard sums settled picks, cached for a second, and is sent inside the end-of-over event so a crowd does not all refetch it at once. Order is points, exact calls, then fewer settled picks; equal fans share a rank.
 
-A prediction takes the same match-row lock as a simulator tick. If the first ball wins the lock, the prediction sees the persisted delivery and receives 409. If the prediction wins, it commits before that delivery. The unique constraint prevents two concurrent submissions by the same fan.
+## AI
 
-The lock is about **any delivery**, including extras; legal-ball counts alone cannot tell whether an over has started. At an over boundary the API checks whether an extra has already started the next over, then opens the following one. A shared pure function produces the prediction window for the API, each ball state and the UI. Once the twentieth over starts, fans can predict over one of the next innings. An early all-out explicitly cancels pending picks for unplayed overs. The scorer includes extras in over runs and handles a final partial over at all-out. Scoring is 10, 3 or 0 based on bucket distance, computed by one set-based SQL update instead of a query per fan. Leaderboard scores are summed from settled predictions, avoiding mutable user point balances that could drift or double increment.
+The model is never trusted with a fact.
 
-## AI grounding and failure boundaries
+| Feature        | Model produces                                 | Code guarantees                                                                  | If the model is down                     |
+| -------------- | ---------------------------------------------- | -------------------------------------------------------------------------------- | ---------------------------------------- |
+| Commentary     | Sentences with placeholders such as `{batter}` | Digits, names, shots and claims outside the brief are rejected; code fills facts | Our own templates, labelled              |
+| Ask            | A plan: intent, player, innings, over          | The plan may use only what the question contains; code runs the query            | A deterministic parser handles most      |
+| Moderation     | Allow or deny, with a category                 | Local screen first; only an explicit allow is posted                             | Nothing is posted (503)                  |
+| Innings report | Three numbers choosing from computed facts     | Exactly three different facts                                                    | The three strongest facts by our ranking |
 
-A provider adapter sends real server-side Gemini REST calls, or OpenAI-compatible requests for Groq/OpenRouter. JSON output is validated by application code. Requests have a finite deadline, one transient retry and a short circuit breaker. Output caches are bounded and expiring; schema validation happens before caching. A single-flight map coalesces identical concurrent calls. Provider-wide concurrency is bounded, and a Redis atomic counter caps daily real request attempts across replicas and app restarts. A 500 ms deadline bounds shared admission; uncached AI calls fail closed when admission cannot be obtained. Commentary choices cache for six hours; text moderation and question intents cache for ten minutes.
+**Commentary** ships inside the ball event, so nobody waits for a model. The model writes eight lines at a time for each situation (four through a zone, wicket caught, and so on); valid lines are stored and reused. Wickets and innings endings get their own request afterwards and patch the ball.
 
-**Commentary** uses the delivery's batter, bowler and outcome to compose a factual base sentence. The model selects from an allowlisted vocabulary appropriate to that outcome; it cannot write arbitrary numbers or claims into the stream. Successful composition is labeled `ai-assisted`; fallback commentary is labeled `template`. The cache key includes the outcome, phase and rotation. The cached index selects a phrase rebuilt from the current delivery’s score, over and player figures. Commentary depends only on that delivery, not on web facts or speculative player knowledge.
+**Ask** tries the parser first. If it cannot place the question, the model proposes a plan. `guardPlan` drops any plan that adds a player, over or number the fan did not write, or a question about the future or another match. The answer is computed from one snapshot and carries its `asOfSeq`. No SQL is ever generated.
 
-**Q&A** never returns a free-form model answer. The model selects a supported intent. Code computes the response from a fresh match snapshot, then labels it with `asOfSeq` and innings. The allowlist covers current score, run rate, wickets, top scorer (including ties), boundaries, last ball and prediction rules. Unknown questions, future outcomes and external facts are refused. A failed provider uses a conservative local intent matcher and factual templates. A prompt injection can at most induce a supported intent; it cannot inject numerical output or database queries.
+**Budget:** interactive and background work have separate circuit breakers. Commentary may use at most 70% of the daily limit, so it can never starve moderation. Jobs are leased with `SKIP LOCKED`, retried with backoff and given up after five attempts.
 
-**Moderation** runs a local abuse screen followed by model classification. A successful, strictly boolean allow decision is required when a provider is configured. An invalid result or provider outage returns 503 without inserting a message. A deny decision returns 422. Five accepted messages per 10 seconds is checked under a locked user row after moderation, making it exact across replicas and all matches. Redis limits calls before expensive work; Ask has a separate per-user request limit.
+## Wicket alerts
 
-**Summary** candidates are computed from stored final-innings state, including score, leading batter, boundaries, leading bowler and last-over runs. The model selects three distinct candidates. It does not generate statistics.
+The alert is queued in the ball's transaction. A worker claims it before sending, so a crash can lose an alert but never repeat one; the notification tag also replaces duplicates on the device. Endpoints must belong to a known browser push service, which stops the server being pointed at internal addresses. Expired endpoints are deleted.
 
-Workers use a 15-second lease, two claims per batch per process, and `SKIP LOCKED` so replicas can process different jobs. A result is committed only while the job is still owned by that worker; an expired worker cannot overwrite a replacement’s answer. Fallback results remain readable and are retried after 30, 60, 120 and 240 seconds, with at most five job attempts. Terminal failures are visible in admin diagnostics. No-key local development marks deterministic work complete without making model calls.
+## Failure recovery
 
-The architecture deliberately prioritizes testable factual guarantees over open-ended prose. It cannot answer player biographies or arbitrary analytical questions until new database-backed intents are explicitly implemented.
+| Failure         | What fans notice                                                                          | Tested by                        |
+| --------------- | ----------------------------------------------------------------------------------------- | -------------------------------- |
+| Process killed  | A reconnect, then the missed balls                                                        | `cluster.test.js`                |
+| Redis down      | Nothing on the score. Chat on another replica arrives after recovery. Limits become local | `cluster.test.js`                |
+| PostgreSQL down | Score pauses, `/api/health` is 503, play resumes at the next sequence                     | `cluster.test.js`                |
+| AI down         | Plain commentary, Ask still works for common questions, chat closed, signup open          | `ai.test.js`, `platform.test.js` |
+| Phone offline   | Saved score with its time, then replay                                                    | `match.spec.js`                  |
 
-## Security and privacy
+If the name check is unavailable at signup, the account works but shows as "Cricket fan" until the name is approved at a later sign-in.
 
-- Random 256-bit bearer tokens, digested in storage; passwords use salted scrypt and timing-safe verification.
-- No default production admin, no client role assignment, no hard-coded API keys. Admin provisioning only inserts a previously absent account.
-- No raw passwords or bearer tokens in logs. AI receives only delivery outcomes, moderation text or the question being classified; no emails, password material or tokens.
-- JSON body and text length limits, API rate limits, parameterized SQL, safe React text rendering, restrictive same-origin CSP and no arbitrary client-side HTML.
-- Browser session tokens are in localStorage for this single-origin demo. This makes XSS prevention essential. A hardened consumer deployment should consider an HttpOnly cookie/BFF design with CSRF protection instead.
-- Railway provides HTTPS/WSS termination. Use private PostgreSQL/Redis networking, external secret variables, database backups and provider budget limits.
+## Security
 
-## What breaks first at 100,000 fans?
+Passwords use scrypt (N=32768) through a short queue, and older hashes upgrade at login. Tokens are 256-bit and stored as digests. There is a per-account login limit as well as a per-address one. The content policy allows no inline script or style. SQL is parameterised, bodies are capped at 8 KB, and the socket is read-only. Details and gaps are in [docs/SECURITY.md](docs/SECURITY.md).
 
-This build is **not a claim of validated 100,000-client capacity**. Its local 50-client check establishes correctness under a small load, not Internet latency or production throughput.
+## Scaling
 
-The first likely constraints are file descriptors, TLS/socket memory, outgoing bandwidth, and the event-loop time spent serializing/sending full score snapshots. A reconnect storm with many distinct cursors still adds PostgreSQL replay reads, despite coalescing identical batches. The app has an intentional 10,000-socket guard per instance, so many hubs are needed even before these bottlenecks are measured.
+Measured: 600 sockets on one laptop process, every ball to every fan, 28 ms at worst. That says nothing about the internet or about 100,000 fans.
 
-A next-stage design would separate one match-ingestion worker from stateless hub nodes, encode each live event once, keep a short shared replay cache/Redis Stream, batch database replay reads, paginate very old HTTP catch-ups, compress historical payloads and shard hubs by match. Put static assets behind a CDN and use connection-aware load balancing. Preserve the PostgreSQL sequence and replay contract. Protect chat/moderation with global provider budgets and tighter concurrency/admission limits. Benchmark connection churn, hot-match fan-out and regional network latency before promising an SLA.
+What gives first, in order:
 
-Current trade-offs: synchronous JS score calculation is tiny; database operations are asynchronous. A JSONB state snapshot on every ball makes replay simple and costs storage. The all-history HTTP endpoint deliberately has no pagination because the required contract expects every ball after `since`; this needs an extension for a very long-running production history. Pub/sub is not durable, so recovery polling is mandatory. Chat reconnect recovers only the latest 50 messages, unlike the complete delivery replay contract. AI work is durably queued, but after five failed job attempts a stored factual template remains until an operator deliberately requeues failed work. None of these compromise the stored score or delivery sequence.
+1. **Outgoing bandwidth.** Each ball carries the whole score, about 2.4 KB. For 100,000 fans at one ball per 2.5 seconds that is roughly 100 MB a second. Send a delta and enable compression.
+2. **Sockets per process.** Capped at 10,000. Run more hub processes behind a connection-aware balancer, and separate them from the simulator.
+3. **Reconnect storms.** Identical cursors already share one database read. Next, keep recent balls in Redis Streams or memory.
+4. **The leaderboard**, which aggregates all picks. Move to an incrementally updated table.
 
-## Operational checks
+At a million fans, publish balls to a broadcast network or CDN at the edge and keep this service as the source of truth and replay.
 
-`/api/health` retains the exact required liveness contract. `/api/readiness` separately checks the persisted demo’s delivery age (within three cadence intervals, at least seven seconds) and Redis availability; a stale demo returns 503 even if PostgreSQL still accepts queries. `/api/admin/diagnostics` requires server-verified admin authorization and exposes connection counts, job states and aggregate provider admission/cache counters, never question text or keys. PostgreSQL connection, statement and client-query deadlines bound stalled operations. The recovery poll skips overlapping runs during an outage.
+## Trade-offs
+
+- **Full score in every ball:** simple replay and answers as of any ball, at about 2.1 KB of storage each.
+- **Polling twice a second:** a small constant cost for never depending on Redis for correctness.
+- **Placeholders over free prose:** less colourful commentary that cannot be wrong.
+- **At-most-once alerts:** a missed buzz is better than a repeated one.
+- **Unpaged `since`:** the contract asks for every ball, so the response is streamed instead. The interface uses bounded pages.
+
+## Details worth knowing
+
+- **Very old cursors.** The server always replays everything after `since`. The web client asks for a fresh snapshot instead when it is more than 600 balls behind, because older commentary loads on demand.
+- **Bursts of AI work.** Chat, name and question checks wait up to 5 seconds for one of `AI_MAX_CONCURRENT` slots (at most 200 waiting per process). Background commentary uses at most half the slots and never joins that line.
+- **Named teams and players.** Ask reads the innings in which that side batted or bowled. If the wording is familiar but its meaning is not supported, such as "most sixes" or "top scorer of the match", it refuses rather than answering a different question.

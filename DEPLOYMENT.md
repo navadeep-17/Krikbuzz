@@ -4,7 +4,21 @@
 
 The public repository is https://github.com/navadeep-17/Krikbuzz. No Railway project, database, Redis service or public app domain has been provisioned. **Do not provision paid resources until the owner approves a concrete Railway plan.** The owner will provide deployment access and the Gemini API key. Never paste secrets into Git commits or client configuration.
 
-The Dockerfile, `railway.json`, Compose definition and CI workflow are ready for review. Local Docker execution is pending because Docker is not installed in the development environment. Run CI before deploying; confirm the configured model is available with the real key.
+The Dockerfile, `railway.json`, Compose definition and CI workflow are ready for review. Local Docker execution is pending because the Docker daemon was not running in the development environment. Run CI before deploying; confirm the configured model is available with the real key.
+
+## Cost estimate to 31 January 2027
+
+These are planning figures, not measurements of a deployment. Check current prices before approving anything.
+
+| Item                           | Basis                                                                                                                                                                  | Rough cost        |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
+| Hosting on Railway             | About 1.75 GB memory, 0.2 vCPU, 10 GB volume at the resource rates noted in [docs/RELEASE.md](docs/RELEASE.md)                                                         | $25–50 a month    |
+| Commentary and reports         | About 2,200 requests a day (1,640 wickets, 280 innings endings, 280 reports) at roughly 450 tokens in and 60 out, `gemini-3.5-flash-lite` at $0.30 / $2.50 per million | About $0.60 a day |
+| Chat, names, unusual questions | About $0.0002–0.0003 a request                                                                                                                                         | $0.25 per 1,000   |
+
+Thinking tokens would add to the AI figures, so check the token counts in `/api/admin/diagnostics` after the first day. `AI_DAILY_REQUEST_LIMIT=5000` is a hard stop: at these sizes it caps AI spending near $1.50 a day. A busy chat will need a higher limit, because messages are refused with 503 once it is reached.
+
+Storage grows by about 2.1 KB a ball, or 75 MB a day: around 2.7 GB by the end of January before write-ahead log and backups.
 
 ## Proposed service layout
 
@@ -17,7 +31,7 @@ Keeping the frontend and backend together avoids a second always-on app service 
 
 ## Owner approval checklist
 
-Before creating anything, review the proposed Railway project, selected plan, service memory/CPU limits, database/Redis storage sizes, estimated cost from Railway's current pricing, and billing/usage alerts. Confirm the project remains funded through **31 January 2027**. There are no priced estimates in this repository because usage and current plan terms must be checked at deployment time.
+Before creating anything, review the proposed Railway project, selected plan, service memory/CPU limits, database/Redis storage sizes, estimated cost from Railway's current pricing, and billing/usage alerts. Confirm the project remains funded through **31 January 2027**. The estimate above is for planning only, so check usage and plan terms at deployment time.
 
 Approval authorizes the specific agreed resources, not unlimited scaling. Two replicas are an optional validation step, not the starting paid configuration.
 
@@ -34,11 +48,12 @@ Approval authorizes the specific agreed resources, not unlimited scaling. Two re
    REDIS_URL=${{Redis.REDIS_URL}}
    AI_PROVIDER=gemini
    GEMINI_API_KEY=<secret from owner>
-   AI_MODEL=gemini-2.5-flash-lite
+   AI_MODEL=gemini-3.5-flash-lite
    AI_TIMEOUT_MS=2500
    AI_MAX_CONCURRENT=8
    AI_DAILY_REQUEST_LIMIT=5000
    SIM_INTERVAL_MS=2500
+   PUBLIC_ORIGIN=https://<your public domain>
    ADMIN_EMAIL=<owner-chosen admin address>
    ADMIN_PASSWORD=<unique password of at least 12 characters>
    SEED_DEMO_USERS=false
@@ -91,15 +106,15 @@ This build does not install a monitoring service, schedule external checks, prom
 
 ## Rollback and incidents
 
-**Bad application deploy:** redeploy the last passing image/commit. The current schema is additive and the authoritative score remains in PostgreSQL. Back up before future destructive schema changes.
+**Bad application deploy:** redeploy the last passing image/commit. Migrations so far only add tables and indexes and the authoritative score remains in PostgreSQL. Back up before future destructive schema changes.
 
 **AI outage:** score delivery continues. Persisted jobs retry automatically, with expiring leases for crash recovery and a maximum of five attempts. Admin diagnostics show pending/running/failed counts and shared budget use. After fixing a sustained outage, an operator can deliberately requeue failed jobs in a controlled batch; do not clear the shared budget automatically. Commentary/summary use stored-data fallbacks. Supported Ask queries use deterministic grounding; chat fails closed with 503 until moderation recovers. Check quota/key/model/provider status. Never route unmoderated production chat around this failure.
 
-**Redis outage:** local score fan-out continues. PostgreSQL recovery polling repairs delivery gaps on other replicas; chat/invalidation pub/sub may be missed until reconnect history refresh. Uncached model requests also pause when the shared daily budget cannot be reserved; cached grounded decisions may still be served. Restore Redis and verify cross-replica traffic. The simulator never waits on Redis publish acknowledgments.
+**Redis outage:** scores continue on every replica through PostgreSQL recovery polling. Reads, sign-in and chat continue with per-process rate limits, and each process may make up to `AI_REDIS_OUTAGE_ALLOWANCE` AI requests. Chat reaches other replicas once Redis returns. Restore Redis and verify cross-replica traffic. The simulator never waits on Redis publish acknowledgments.
 
 **PostgreSQL outage:** healthcheck returns 503; simulator ticks fail safely without creating unpersisted events. Restore database service, verify latest sequence and let the timer resume. Reconnecting clients replay stored deliveries.
 
-**Slow-client burst:** overflowing sockets close with 1013 and reconnect using cursors. Investigate process resources/reconnect load before increasing limits.
+**Slow-client burst:** replay waits for each socket to drain. Investigate process resources/reconnect load before increasing limits.
 
 ## Requeueing AI failures after an incident
 

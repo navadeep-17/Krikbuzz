@@ -1,169 +1,150 @@
 # Krikbuzz Live
 
-**Every ball. Every emotion.** A mobile-first cricket match centre with durable ball replay, over predictions, fan chat and grounded match intelligence.
+A live cricket match centre. A simulated India v Australia T20 runs around the clock; fans follow it ball by ball, predict what the next over will go for, chat, and ask questions that are answered from the scorebook.
 
-Built with React 19, Node 24, Express, native WebSockets (`ws`), PostgreSQL and Redis. The frontend and backend share one service and one origin to keep hosting and operational costs down. Gemini is the primary AI provider; Groq and other OpenAI-compatible providers are configurable.
+![Match centre on a desktop](docs/screenshots/after-desktop.png)
 
-> Local implementation is complete. The public repository is https://github.com/navadeep-17/Krikbuzz. No production service has been provisioned. Real Gemini verification and Railway deployment require credentials. No paid resources have been provisioned.
+| Score on a phone                           | Predict                                              | Ask the match                                |
+| ------------------------------------------ | ---------------------------------------------------- | -------------------------------------------- |
+| ![Score](docs/screenshots/after-phone.png) | ![Predict](docs/screenshots/after-phone-predict.png) | ![Ask](docs/screenshots/after-phone-ask.png) |
 
-## Run locally with Docker Compose
+The match is simulated and the site says so on the board, in the footer and in every alert. Player names are real; every ball, score and result is generated.
 
-Prerequisites: Docker Engine/Desktop with Compose v2.24+, or newer.
+> **Status:** runs and is tested locally on real PostgreSQL and Redis. It has not been deployed, and no real Gemini request has been made yet, because both need the owner's credentials. See [what is not verified](#not-verified-yet).
+
+## What it does
+
+- **Live score:** a ball every 2.5 seconds, forever. Two-innings T20 matches with targets, results, extras, free hits, bowling quotas and dismissals. Sequence numbers never reset.
+- **Replay:** a phone that drops off gets every missed ball, in order, exactly once, before live play resumes.
+- **Commentary, scorecard, analysis:** filters and history paging; full batting and bowling cards, fall of wickets, partnerships; runs per over and innings comparison charts for the last six innings.
+- **Predictions:** call the next over as 0–5, 6–10 or 11+. Locked by its first ball. 10 points for the right range, 3 for the one next to it. Live leaderboard with shared ranks for ties.
+- **Fan chat:** AI moderated in English, Hindi, Hinglish and Telugu, five messages per ten seconds.
+- **Ask the match:** typed or spoken questions with follow-ups. The model only decides _what to look up_; code reads the number from the database, or says it does not have it.
+- **Installable and offline:** the last score, recent balls and scorecard open without a connection, with the time they were saved.
+- **Wicket alerts:** real Web Push that arrives with the app closed, for this match or every match.
+
+## Run it
+
+With Docker (Compose 2.24+):
 
 ```sh
-cp .env.example .env
-# Set GEMINI_API_KEY in .env to exercise real AI.
+cp .env.example .env      # add GEMINI_API_KEY to use real AI
 docker compose up --build
 ```
 
-Open **http://localhost:3000**. PostgreSQL and Redis use persistent named volumes. The demo match `demo` starts automatically, produces a delivery every 2.5 seconds, alternates teams after each 20-over/all-out innings, and keeps sequence numbers increasing forever. It is a clearly labeled simulated exhibition, not a real international fixture. Completed innings remain in the ball log. A fresh database is seeded with 42 deliveries for an immediately useful scorecard.
+Then open http://localhost:3000. `docker compose stop` keeps your data; `down -v` deletes it.
 
-Without an AI key, **local development only** uses explicitly labeled factual fallbacks and a limited local moderation guard. This is not a mock LLM. Production startup requires a real AI API key and Redis URL. During provider outages, commentary and Q&A have grounded fallbacks; chat fails closed if an AI moderation decision cannot be obtained. The simulator never waits for AI.
-
-```sh
-docker compose stop       # preserves data
-# Restart the existing services:
-docker compose up -d
-```
-
-Do not run `docker compose down -v` against data you want to keep; it removes database volumes.
-
-### Native development
-
-Use Node **24+** and npm. Start the dependencies with Compose:
+Without Docker, using Node 24+ and your own PostgreSQL and Redis:
 
 ```sh
-docker compose up -d postgres redis
-npm ci
-npm run build
-npm run dev
+npm ci && npm run build
+cp .env.example .env      # set DATABASE_URL and REDIS_URL
+npm start
 ```
 
-For frontend hot reload, run `npm run client` in another terminal and open http://localhost:5173. Vite proxies `/api` and `/ws` to port 3000. `.env` is loaded by `server/index.js`; rebuilding the client is only necessary when using the single-port production-style server.
+For a quick look with neither, `npm run preview:local` uses an embedded PostgreSQL and no Redis. For client work, run `npm run dev` and `npm run client` and open port 5173.
 
-If Docker is unavailable, `npm ci && npm run build && npm run preview:local` runs a **local-only embedded PostgreSQL (PGlite)** preview at port 3000. It persists in `data/preview`, uses the same schema and SQL, and does not exercise Redis. It is never used by the production entrypoint. Preview AI configuration can be passed through environment variables; the preview does not automatically load `.env`.
+Without an AI key, local development uses factual templates and a word-list chat filter, both labelled as such. Production refuses to start without an AI key and Redis.
 
-## Test logins
+### Test accounts
 
-Sign up in the UI for a normal fan account. Optional local accounts can be enabled with `SEED_DEMO_USERS=true` when using the standard server/Compose:
+`SEED_DEMO_USERS=true` creates these locally. They are never created in production.
 
-| Role  | Email                  | Local test password |
+| Role  | Email                  | Password            |
 | ----- | ---------------------- | ------------------- |
 | Fan   | `fan@krikbuzz.local`   | `CricketFan!2026`   |
 | Admin | `admin@krikbuzz.local` | `CricketAdmin!2026` |
 
-These accounts are **never seeded in production**. Set `ADMIN_EMAIL` and a unique `ADMIN_PASSWORD` (12+ characters) for first-run production admin provisioning, then remove the provisioning variables. Changing these variables does not change an existing account. Client-supplied roles are ignored; every signup becomes a fan.
+In production set `ADMIN_EMAIL` and `ADMIN_PASSWORD` (12+ characters) for the first start only. Signing up always creates a fan, whatever role the request asks for.
 
-## Required API contract
+## Stack
 
-All routes use JSON. Mutations require `Authorization: Bearer <token>` except signup and login. Reads are public unless specified. Errors use `{ "error": "..." }` and a suitable status code.
+React 19 and Vite, Node 24, Express 5, `ws`, PostgreSQL, Redis, Gemini (or any OpenAI-compatible provider), Playwright, Docker. One service serves the client, API and WebSocket from one origin.
 
-| Method | Path                                 | Request / response                                                   |
-| ------ | ------------------------------------ | -------------------------------------------------------------------- |
-| GET    | `/api/health`                        | `{ "status": "ok" }` after a successful DB check                     |
-| POST   | `/api/auth/signup`                   | `{email,password,name}` → `{token,user}`                             |
-| POST   | `/api/auth/login`                    | `{email,password}` → `{token,user}`                                  |
-| GET    | `/api/matches`                       | `{matches:[...]}`                                                    |
-| GET    | `/api/matches/:id/balls?since=<seq>` | `{balls:[...]}`, all deliveries strictly after the cursor, ascending |
-| WS     | `/ws?matchId=<id>&since=<seq>`       | Every delivery has `type:"ball"`, increasing integer `seq`           |
-| POST   | `/api/matches/:id/predictions`       | `{innings,over,bucket}`, bucket `0-5`, `6-10`, `11+`                 |
-| GET    | `/api/matches/:id/leaderboard`       | `{leaderboard:[{rank,id,name,points,correct}]}`                      |
-| POST   | `/api/matches/:id/chat`              | `{text}`; abuse → 422, >5 messages/10s → 429                         |
-| POST   | `/api/matches/:id/ask`               | `{question}` → `{answer,source,asOfSeq,innings}`                     |
-| POST   | `/api/matches/:id/simulate`          | Admin only; advances one random delivery                             |
-
-Operational routes: `/api/readiness` checks demo freshness and Redis separately from the exact `/api/health` contract; `/api/admin/diagnostics` exposes protected AI budget/job counters to admins. `npm run check:live` verifies freshness and sequence advancement without creating traffic or model calls.
-
-Additional routes: `/api/auth/me`, `/api/auth/logout`, `/api/status`, `/api/matches/:id`, `/api/matches/:id/chat` (GET history), `/api/matches/:id/predictions` (GET own predictions, authenticated), `/api/matches/:id/summaries`.
-
-The UI requests `GET /api/matches/:id?recent=1` on first load. It returns the regular match snapshot plus up to 60 recent deliveries in ascending order ending at the snapshot sequence. Each recent delivery carries only runs and wickets in its nested state. The full replay endpoint remains unchanged.
-
-A ball includes `seq`, `innings`, `over` (1-based), `label` (`0.1`, `0.1wd`), `runs` (total delivery runs), `extra`, `wicket`, `legal`, `batter`, `bowler`, `overComplete`, `inningsComplete`, `state`, `commentary`, `commentarySource`, and `createdAt`. `state.legalBalls` is the source of overs and run rate; extras never advance it.
-
-WebSocket control messages: `connected`, `commentary` (patch by seq), `chat`, `leaderboard` (invalidation) and `summary` and `replay_complete`. Replayed balls carry `replay:true`; only `ball` messages advance the client's cursor. Consumers must ignore unknown event types. No token is needed for this read-only socket; all chat and prediction writes go through authenticated HTTP routes.
-
-## Predictions
-
-Fans may select the **next unopened over**. The current over locks on its first delivery, including a wide or no-ball. Once that happens, the following over opens for predictions. Over numbers run from 1 to 20; innings identifiers increase across the looping demo. A unique database constraint enforces one prediction per user/match/innings/over. Match-row locking serializes predictions with deliveries, eliminating boundary races. The API publishes a shared `state.predictionWindow`, so the client never guesses which over is open. The next innings’ first over opens as soon as the final over starts. Picks for overs that never happen after an early all-out are marked `cancelled`, with no points awarded; recent picks and their actual runs/results appear in the UI. Points settle in one set-based SQL update after a completed over, including a partial final over at all-out: 10 for the right bucket, 3 for an adjacent bucket, 0 otherwise.
-
-## AI behavior and configuration
-
-```dotenv
-AI_PROVIDER=gemini
-GEMINI_API_KEY=<set privately>
-AI_MODEL=gemini-2.5-flash-lite
+```
+shared/    rules used by both sides: innings end, prediction window, innings analysis
+server/    app.js wires it together; routes/ is HTTP; engine.js bowls; hub.js fans out;
+           ask.js + intents.js answer; commentary.js + ai.js write; push.js alerts
+src/       App.jsx, components/, hooks/ (useLive.js owns the socket and the cursor)
+public/    service worker, manifest, icons, font
+tests/     node tests, tests/browser for Playwright, tests/load.js
 ```
 
-To switch to Groq, set `AI_PROVIDER=groq`, `AI_API_KEY` and an available Groq `AI_MODEL`. For OpenRouter use `AI_PROVIDER=openrouter`; for another OpenAI-compatible service also set `AI_BASE_URL`. Keys are server-only and never bundled into the client. Confirm current model availability in your provider account.
+[ARCHITECTURE.md](ARCHITECTURE.md) explains how it holds together.
 
-- **Commentary:** a factual sentence is available immediately. The LLM chooses a ball-appropriate phrase from a bounded vocabulary, which is combined with that sentence and patched asynchronously. Invalid output or a timeout preserves the original sentence. This is constrained AI-assisted composition, deliberately trading creative freedom for strict grounding. Only a phrase index is cached. The client sees figures calculated from the current delivery’s stored state, including batter figures, over totals or the innings result.
-- **Ask the match:** the LLM classifies the question into a supported intent. Application code computes all numbers from a fresh stored snapshot, never from model-generated statistics. Unknown intents and unsupported questions get a refusal. During an outage a conservative local intent matcher answers supported questions or refuses. Answers are labeled with their exact sequence snapshot.
-- **Moderation:** a local abuse guard runs first, then real AI moderation. Only a validated boolean decision allows posting. Provider failures return 503; disallowed content returns 422. The exact sliding rate limit is enforced in PostgreSQL after moderation and a user-row lock.
-- **Innings summary:** the LLM selects three distinct highlights from factually computed candidates. Invalid selections fall back to three stored-data highlights.
-- **Durable AI work:** commentary and summary jobs are inserted in the ball transaction. Workers claim them with `FOR UPDATE SKIP LOCKED`, expiring leases and ownership checks. Interrupted jobs can be reclaimed without overwriting a newer result. Provider fallbacks retry with backoff up to five job attempts; factual commentary and summaries remain available immediately.
-- **Cost controls:** six-hour caches for commentary outcome classes and 10-minute caches for moderation text/question intents; identical concurrent requests share one provider call. `AI_MAX_CONCURRENT=8` bounds requests per process and `AI_DAILY_REQUEST_LIMIT=5000` caps actual attempts across replicas through Redis. Cached requests do not consume budget. Preview without Redis uses a process-local counter. At most two provider attempts use a 2.5-second deadline, followed by a 15-second circuit breaker. Invalid schemas are never cached. No external AI calls occur in automated tests.
+## API
 
-## Verification
+JSON everywhere. Errors are `{ "error": "..." }`. Send `Authorization: Bearer <token>` where a token is needed.
+
+| Method | Path                             | Token | Notes                                                                     |
+| ------ | -------------------------------- | ----- | ------------------------------------------------------------------------- |
+| GET    | `/api/health`                    |       | `{ "status": "ok" }`                                                      |
+| POST   | `/api/auth/signup`               |       | `{email,password,name}` → `{token,user}`                                  |
+| POST   | `/api/auth/login`                |       | `{email,password}` → `{token,user}`                                       |
+| GET    | `/api/matches`                   |       | `{matches:[...]}`                                                         |
+| GET    | `/api/matches/:id/balls?since=N` |       | `{balls:[...]}`, every ball after `N`, ascending                          |
+| WS     | `/ws?matchId=ID&since=N`         |       | `{type:"ball",seq,...}`, strictly increasing                              |
+| POST   | `/api/matches/:id/predictions`   | fan   | `{innings,over,bucket}`; 409 if locked or already picked                  |
+| GET    | `/api/matches/:id/leaderboard`   |       | Top 50                                                                    |
+| POST   | `/api/matches/:id/chat`          | fan   | `{text}`; 422 abuse, 429 too fast, 503 if moderation is unavailable       |
+| POST   | `/api/matches/:id/ask`           | fan   | `{question}` → `{answer,refused,source,asOfSeq,innings,plan,suggestions}` |
+| POST   | `/api/matches/:id/simulate`      | admin | Bowls one extra ball                                                      |
+
+Also available: `GET /api/matches/:id` (add `?recent=1` for the last 60 balls), `/commentary?before&limit&filter`, `/innings/:n`, `/summaries`, `/chat`, `/predictions` (your own, with your rank), `/api/auth/me`, `/api/auth/logout`, `/api/push/key`, `POST` and `DELETE /api/matches/:id/push`, `/api/status`, `/api/readiness`, and `/api/admin/diagnostics` for admins.
+
+Other socket messages are `connected`, `replay_complete`, `resync`, `commentary`, `chat`, `leaderboard` and `summary`. Only `ball` moves the cursor. `replay_complete` is sent once per connection, after the first catch-up. Ignore types you do not know.
+
+## Configuration
+
+[.env.example](.env.example) lists every variable. The ones that matter in production:
+
+| Variable                        | Purpose                                                                   |
+| ------------------------------- | ------------------------------------------------------------------------- |
+| `DATABASE_URL`, `REDIS_URL`     | Required                                                                  |
+| `GEMINI_API_KEY`                | Required for `AI_PROVIDER=gemini`; use `AI_API_KEY` for other providers   |
+| `AI_MODEL`, `AI_FALLBACK_MODEL` | Default `gemini-3.5-flash-lite`; the fallback is used on a 403 or 404     |
+| `AI_DAILY_REQUEST_LIMIT`        | Hard cap across all replicas, default 5,000. Commentary may use 70% of it |
+| `PUBLIC_ORIGIN`                 | Your `https://` address; blocks sockets opened from other sites           |
+| `VAPID_*`                       | Optional. A key pair is generated and stored if you leave them empty      |
+
+## Tests
 
 ```sh
-npm ci
-npm test
-npm run build
-npm run verify:build
-# Against an already running server, optionally BASE_URL=https://your-live-domain:
-npm run test:load
-npm run check:live
+npm test                 # embedded PostgreSQL; add the two variables below for the real thing
+npm run build && npm run verify:build
+npm run test:browser     # desktop and phone, side by side
+npm run test:load        # needs a running server; CLIENTS and DURATION_MS are optional
 ```
 
-Tests use isolated embedded PostgreSQL by default. To verify real PostgreSQL/Redis, supply a **dedicated disposable test database**, because the integration test truncates its tables:
+`TEST_DATABASE_URL` and `TEST_REDIS_URL` switch on real PostgreSQL and Redis, plus tests that run two server processes and cut each dependency. **Use a database you can throw away: the tests truncate its tables.** Results are in [TEST_LOG.md](TEST_LOG.md).
 
-```sh
-TEST_DATABASE_URL=postgres://user:password@localhost:5432/krikbuzz_test \
-TEST_REDIS_URL=redis://localhost:6379 npm test
-```
+## Requirements
 
-CI provisions PostgreSQL 17 and Redis 7, runs the same tests (including conditional two-instance pub/sub and shared-budget checks), builds the frontend, verifies offline asset coverage, and starts the complete Docker Compose stack for readiness and 50-client reconnect smoke tests. See [TEST_LOG.md](TEST_LOG.md) for what has actually run locally and what remains unverified.
+Implemented and tested locally unless the last column says otherwise.
 
-## Feature status
+| Requirement                 | How                                                                   | Still to verify                    |
+| --------------------------- | --------------------------------------------------------------------- | ---------------------------------- |
+| Auth and roles              | scrypt, revocable sessions stored as digests, roles set by the server |                                    |
+| Live feed and data model    | One transaction per ball; laws checked over thousands of balls        |                                    |
+| Realtime and replay         | Cursor per socket, database as the log, Redis as the fast path        | Latency over the public internet   |
+| Predictions and leaderboard | Same row lock as the ball that closes the over, unique constraint     |                                    |
+| Fan chat                    | Local screen, AI review, exact sliding limit                          | Real model decisions               |
+| AI commentary and Ask       | Placeholders and query plans; the model never supplies a number       | Real model quality, cost and quota |
+| G1 two instances            | Two processes, one killed mid-match, fans moved across                | Two hosted replicas                |
+| G2 innings report           | Exactly three stored facts, broadcast and kept                        | Real model selection               |
+| Offline PWA                 | Versioned shell; API responses are never cached                       | Install on a physical phone        |
+| Wicket push                 | Encrypted Web Push, sent at most once                                 | Delivery to a physical phone       |
+| Voice Ask                   | Editable transcript, stop, read aloud, typed fallback                 | A real microphone                  |
 
-| Requirement          | Implementation                                                                                                         |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| M1 Auth + roles      | Salted scrypt passwords, expiring opaque bearer sessions stored as digests; fan/admin enforced server-side             |
-| M2 Feed + scorecard  | Transactional persisted per-match sequence; legal-ball overs, run rate, batting/bowling tables                         |
-| M3 Realtime + replay | WebSocket fan-out, ordered replay, cursor deduplication, PostgreSQL recovery poll, slow-client limits                  |
-| M4 Predictions       | Transactional locking, unique picks, scoring, live leaderboard                                                         |
-| M5 Chat              | Persistent history, realtime fan-out, exact sliding rate limit, provider-backed moderation                             |
-| M6 AI                | Gemini adapter, constrained commentary, grounded intent-based Q&A, explicit fallbacks                                  |
-| M7 UX                | Responsive layout, loading/empty/error states, form labels, native modal focus trap, keyboard controls, reduced motion |
-| G1 Two instances     | Redis pub/sub, DB-coordinated simulator; real two-instance execution pending CI/deployment                             |
-| G2 Summary           | Three grounded highlights selected with AI, fallback on provider errors                                                |
-| Offline/PWA          | Install manifest, complete build-generated asset precache, saved score and 60 recent deliveries with offline indicator |
-| Wicket alerts        | Browser notifications while the app is running, with explicit permission; not server Web Push                          |
-| Voice Ask            | Speech input on supported browsers; browser permission required                                                        |
+## Not verified yet
 
-## Deployment and submission
+- Real Gemini calls. `npm run accept:gemini` is ready and asks before spending; it needs a key.
+- A public deployment, its latency and its uptime to 31 January 2027. [DEPLOYMENT.md](DEPLOYMENT.md) has the steps and costs.
+- Push, voice and installation on physical devices. iPhones only allow push after adding the site to the Home Screen.
+- Docker on the development machine (its daemon was not running). CI builds and starts the full stack.
 
-Follow [DEPLOYMENT.md](DEPLOYMENT.md) for Railway setup, cost approval gates, private service references, uptime settings, rollback, backup and acceptance checks. [ARCHITECTURE.md](ARCHITECTURE.md) covers replay ordering, grounding, the data model and the 100,000-fan discussion.
+Known limits: no email verification or password reset, the session token is in `localStorage`, and full history from `since=0` is a large download by design.
 
-Suggested submission description (three lines):
+## How it was built
 
-> Krikbuzz Live is a mobile-first cricket centre with an always-running demo, sequenced WebSocket replay and a persistent scorecard.  
-> Fans predict overs, climb a live leaderboard and chat with AI moderation; Gemini provides constrained commentary and grounded match Q&A.  
-> PostgreSQL transactions protect match and prediction correctness, Redis connects replicas, and Docker Compose plus contract tests make it reproducible.
-
-The Git history contains real milestone commits from this build. No dates are fabricated. Continue making genuine improvements across the remaining days. The submission's authorship checkbox must be answered honestly: this implementation was produced with AI coding assistance. See [AI_USAGE.md](AI_USAGE.md).
-
-## Production-hardening milestone evidence
-
-Public repository: [navadeep-17/Krikbuzz](https://github.com/navadeep-17/Krikbuzz).
-Verified GitHub Actions [run 50803656844](https://github.com/navadeep-17/Krikbuzz/actions/runs/50803656844) for commit `58c19a0a3ad7323cd6f8f78604efea69e20fd333`: both jobs succeeded. The test job log records 25 passing tests; the Compose smoke log records 50 clients, 10 reconnects, every ball received, five deliveries per fan and 5 ms maximum/p95 live latency. This supersedes earlier notes that these checks had not run. Those earlier load metrics excluded server-marked replay and are not evidence for the newly strengthened latency rule.
-
-New local verification: 32 backend tests and four Playwright desktop/mobile scenarios passed during implementation. Browser coverage includes signup/logout, predictions, chat moderation, actual socket closure/replay and offline reload. The new CI includes a 120-second load run, Compose application/Redis fault recovery and browser artifacts. These new CI jobs have not yet been run on GitHub; do not confuse them with the successful previous run.
-
-See [storage analysis](docs/STORAGE.md), [security review](docs/SECURITY.md) and [provider/deployment verification checklist](docs/VERIFICATION.md). Real Gemini integration and Railway rollout remain pending credentials and resource approval.
-
-Additional Ask examples: “Rohit Sharma strike rate”, “Pat Cummins economy”, “How many extras?”, “Highest-scoring over”, “Summarize the last 6 deliveries”, and “What is the score in the previous innings?”. Named-player and historical answers use recorded snapshots; unsupported players/scopes are refused. Recent analysis is bounded to 30 deliveries.
-
-New engineering commands: `npm run test:browser`, `npm run test:load:extended`, `npm run bench:storage`. Run `ALLOW_COMPOSE_FAULTS=true npm run test:resilience` only against a disposable Compose stack; it deliberately restarts the app and Redis.
-
-Release owner instructions, resource estimates and monitoring plan: [docs/RELEASE.md](docs/RELEASE.md). New accounts have moderated display names; legacy unreviewed names are publicly masked. Configure your private Gemini key locally, then explicitly run `REAL_AI_ACCEPTANCE=true npm run accept:gemini` for genuine provider acceptance. This has not been run with real credentials yet.
+With AI coding assistance, described in [AI_USAGE.md](AI_USAGE.md). Answer the submission's authorship question accordingly. [INTERVIEW_PREP.md](INTERVIEW_PREP.md) covers the design questions.

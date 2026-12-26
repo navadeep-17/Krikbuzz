@@ -11,3 +11,16 @@ Reviewed authentication, roles, predictions, moderation, admission controls, rep
 - AI: bounded concurrency, real-request daily budget, schema validation, leased jobs and grounded renderers remain. User-supplied names in questions resolve only to recorded roster names; unavailable statistics are refused.
 
 Remaining release checks: real provider moderation across languages and obfuscations; TLS/proxy/origin settings; secret scanning of the public history; operational budgets/alerts; full-volume real PostgreSQL and Redis-outage execution. No credentials or paid resources were created during this review.
+
+## Update, 26 December 2026
+
+This supersedes the points above where they differ.
+
+- Password hashing uses scrypt N=32768 with the cost stored in the hash; older hashes upgrade at the next login. Hashing is queued four at a time, so a burst waits instead of being refused.
+- Each account allows ten login attempts a minute, besides the per-address limit. Response time does not reveal whether an account exists.
+- If Redis is unavailable, limits are enforced per process. This is looser than before for the length of the outage and was chosen because refusing all reads and logins was the larger harm. The chat limit is in PostgreSQL and stays exact.
+- `WS_MAX_PER_IP` (default 1,000) uses the visitor address from the host's proxy in production. Set `TRUST_PROXY=false` if the app is exposed directly, or that header could be forged.
+- The content policy no longer allows inline styles. The microphone is allowed for this origin only.
+- Push endpoints must be HTTPS on a known browser push service, which prevents requests to internal addresses. An endpoint works as its own credential.
+- Signing out can end every session with `{ "everywhere": true }`.
+- Still missing: email verification, password reset and an HttpOnly cookie session.

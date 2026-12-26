@@ -74,3 +74,48 @@ Verified all jobs completed successfully in GitHub run 50848073014, including th
 - All six Playwright cases passed across desktop Chrome and emulated Pixel 7. Checks include a 360 CSS pixel viewport, shortcut navigation, offline reload with 60 feed entries, disabled offline predictions, recovery across a 65-delivery gap and a saved cursor deliberately set ahead of the server.
 - Production build, offline manifest verification (13 assets), Prettier and Git whitespace checks passed.
 - These runs used local embedded storage and provider test doubles. Real Gemini, public network latency, device notifications and production uptime remain unverified.
+
+## 26 December 2026 — match centre v2
+
+Run on one Mac with Node, real PostgreSQL 19 and real Redis unless stated. Local figures are not public-network results.
+
+| Check                                                   | Result                                                                  |
+| ------------------------------------------------------- | ----------------------------------------------------------------------- |
+| Backend tests, real PostgreSQL and Redis                | 65 passed, 0 failed, 0 skipped                                          |
+| Backend tests, embedded PostgreSQL                      | 62 passed, 0 failed, 3 skipped (they need real services)                |
+| Browser tests, desktop Chrome and emulated Pixel 7      | 8 of 8 passed, including WCAG scans in both themes                      |
+| Build and offline manifest                              | Passed, 12 assets                                                       |
+| Formatting, `npm audit`                                 | Clean, 0 known vulnerabilities                                          |
+| 50 clients, 10 reconnecting                             | Every ball to every fan; p95 7 ms, p99 8 ms, maximum 8 ms               |
+| 600 clients, 120 reconnecting (before the review fixes) | Every ball to every fan; p50 15 ms, p95 25 ms, p99 27 ms, maximum 28 ms |
+| Storage                                                 | 719 balls took 1,523,712 bytes, about 2,120 bytes a ball                |
+
+The suites include two server processes with one killed, a Redis outage, a PostgreSQL outage, and a fan 3,000 balls behind on a slow link.
+
+### Independent review and what changed
+
+A second reviewer attacked the finished build and found these defects. All are fixed.
+
+1. Losing PostgreSQL in the middle of a transaction crashed the process. Regression test added.
+2. Ask answered about the wrong innings when a team was named, and misread questions such as "most sixes" or "last match". It now reads the right innings or refuses. Tests added.
+3. More than eight simultaneous AI checks were refused, so a burst of chat got 503. They now queue. Test added.
+4. A half-finished innings could be shown as the final scorecard. Fixed; no dedicated test.
+5. During a Redis outage every repaired ball made clients refetch everything. Test added.
+6. Moderation blocked harmless phrases ("lauded", "murder ur bowling"). Tests added.
+7. Moderation missed common abuse and Cyrillic lookalikes. Tests added.
+8. Filtered commentary could miss events after a long gap. Fixed; no dedicated test.
+9. A very old saved cursor replayed everything. Checked in a browser: 977 balls behind loaded a snapshot, 200 behind replayed every ball.
+10. Model-written commentary could contain an invented player name at the start of a sentence. Tests added.
+
+A NUL character in chat, email, path or question now returns 400 instead of 500 (checked by hand). Local word rules still miss some slurs, which are left to the AI model.
+
+### Changed tests
+
+- The old test of cached phrase choices was replaced, because commentary now uses validated templates. Its two score assertions (4/0 and 16/0) went with it.
+- "What is Pat Cummins' economy?" used to be expected to refuse. Ask now understands that wording, so the test expects the correct figure, 13.00.
+- The restart test waits up to one second instead of a fixed 30 ms.
+- `scripts/accept-gemini.js` was updated for the new design and has not been run.
+
+### Not run
+
+Real Gemini calls, a Docker build, GitHub CI for this branch, any public deployment, and physical phones. Push was tested with real encryption and a stand-in push service.
