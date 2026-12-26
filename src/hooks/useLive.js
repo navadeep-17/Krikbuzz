@@ -3,9 +3,6 @@ import { api } from '../api.js';
 import { apiRoot, matchId, readStorage, writeStorage } from '../config.js';
 
 const KEEP = 60;
-// Beyond this many missed balls (about 25 minutes) a fresh snapshot is quicker than replaying.
-// Nothing is lost: older commentary and innings load from the API when opened.
-const MAX_REPLAY = 600;
 const STORAGE_KEY = 'krikbuzz-score';
 
 // Feed entries carry the score after the ball, not the whole match state.
@@ -124,13 +121,6 @@ export function useLive(onMessage) {
         if (!message.replay) flush();
         else flushTimer ??= setTimeout(flush, 80);
       } else if (message.type === 'connected') {
-        if (message.latestSeq - seq > MAX_REPLAY) {
-          initialized = false;
-          const stale = socket;
-          socket = null;
-          stale.close();
-          return void initialize();
-        }
         setConnection(message.latestSeq > seq ? 'syncing' : 'live');
       } else if (message.type === 'replay_complete') {
         synced = true;

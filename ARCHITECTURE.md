@@ -101,7 +101,7 @@ The model is never trusted with a fact.
 
 **Commentary** ships inside the ball event, so nobody waits for a model. The model writes eight lines at a time for each situation (four through a zone, wicket caught, and so on); valid lines are stored and reused. Wickets and innings endings get their own request afterwards and patch the ball.
 
-**Ask** tries the parser first. If it cannot place the question, the model proposes a plan. `guardPlan` drops any plan that adds a player, over or number the fan did not write, or a question about the future or another match. The answer is computed from one snapshot and carries its `asOfSeq`. No SQL is ever generated.
+**Ask** tries the parser first. For informal wording, a model proposal must match a supported cricket expression in full, including its intent and parameters. `guardPlan` drops any plan that adds a player, over or number the fan did not write, or a question about the future or another match. The answer is computed from one snapshot and carries its `asOfSeq`. No SQL is ever generated.
 
 **Budget:** interactive and background work have separate circuit breakers. Commentary may use at most 70% of the daily limit, so it can never starve moderation. Jobs are leased with `SKIP LOCKED`, retried with backoff and given up after five attempts.
 
@@ -148,6 +148,6 @@ At a million fans, publish balls to a broadcast network or CDN at the edge and k
 
 ## Details worth knowing
 
-- **Very old cursors.** The server always replays everything after `since`. The web client asks for a fresh snapshot instead when it is more than 600 balls behind, because older commentary loads on demand.
+- **Very old cursors.** The server always replays everything after `since`. The browser processes every contiguous event in batches, retaining the most recent 60 deliveries for display. Older commentary loads on demand.
 - **Bursts of AI work.** Chat, name and question checks wait up to 5 seconds for one of `AI_MAX_CONCURRENT` slots (at most 200 waiting per process). Background commentary uses at most half the slots and never joins that line.
 - **Named teams and players.** Ask reads the innings in which that side batted or bowled. If the wording is familiar but its meaning is not supported, such as "most sixes" or "top scorer of the match", it refuses rather than answering a different question.

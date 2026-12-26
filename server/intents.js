@@ -348,30 +348,36 @@ export function validPlan(plan) {
   return !NEEDS[plan.intent] || plan[NEEDS[plan.intent]] != null;
 }
 
-/**
- * A model may interpret wording the parser does not know, but it cannot widen the scope:
- * every number and every player in the question must be accounted for by its plan, and no
- * name or figure may appear in the plan that the fan did not write.
- */
+// A model may resolve an informal cricket expression, but a well-formed plan
+// alone is not evidence the question was about cricket. Match the entire question
+// and bind every parameter to the original text before allowing a lookup.
+const informal = [
+  [
+    /^(?:who is|who's|whos) (?:smashing it|on fire|leading the charge)(?: out there)?(?: right now)?$/,
+    ['top_scorer'],
+  ],
+  [
+    /^(?:give me )?(?:the )?lowdown on (?:how )?(?:the side|the team|they)(?: is going| are going)?$/,
+    ['innings_summary', 'score'],
+  ],
+  [/^how (?:fast|quickly) are they (?:going|scoring)(?: right now)?$/, ['run_rate']],
+  [/^how (?:brutal|costly|expensive) was (?:the )?over (\d+)$/, ['over_summary']],
+];
+
 export function guardPlan(question, plan) {
   if (!validPlan(plan) || plan.intent === 'unsupported' || OUT_OF_SCOPE.test(question))
     return false;
-  const parts = extract(question);
-  if (parts.players.length > 1 || parts.teams.length > 1 || misleading(parts)) return false;
-  if (parts.otherMatch && plan.intent !== 'result') return false;
-  if (parts.players.length === 1 && plan.player !== parts.players[0]) return false;
-  if (!parts.players.length && plan.player && plan.player !== 'all') return false;
-  const asked = (toDigits(normalize(question)).match(/\d+/g) || []).map(Number);
-  const allowed = [plan.over, plan.count, typeof plan.innings === 'number' ? plan.innings : null];
-  if (plan.innings === 'first') allowed.push(1);
-  if (plan.innings === 'second') allowed.push(2);
-  if (asked.some((n) => !allowed.includes(n))) return false;
-  if ([plan.over, plan.count].some((n) => n != null && !asked.includes(n))) return false;
-  // An unknown proper noun ("Dhoni", "England") means the question is about something else.
-  const names = question.slice(1).match(/(?<=[\s"'(])\p{Lu}\p{L}+/gu) || [];
-  return names.every((name) => {
-    const word = normalize(name);
-    return VOCABULARY.has(word) || ROSTER.some((p) => p.toLowerCase().split(' ').includes(word));
+  const parsed = parseQuestion(question);
+  if (parsed.intent !== 'unsupported')
+    return ['intent', 'player', 'count', 'innings', 'over'].every(
+      (key) => (plan[key] ?? null) === (parsed[key] ?? null),
+    );
+  if (plan.player != null || plan.innings != null || plan.count != null) return false;
+  const text = toDigits(normalize(question));
+  return informal.some(([pattern, intents]) => {
+    const match = pattern.exec(text);
+    if (!match || !intents.includes(plan.intent)) return false;
+    return match[1] ? Number(match[1]) === plan.over : plan.over == null;
   });
 }
 

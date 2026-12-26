@@ -9,7 +9,7 @@ const ai = {
   moderate: async (text) => !text.includes('blocked-test-abuse'),
   intent: async () => 'score',
 };
-const app = await createApp({ db, ai, interval: 1000, seedCount: 90 });
+const app = await createApp({ db, ai, interval: 1000, seedCount: 700 });
 app.server.listen(Number(process.env.PORT || 3100), '127.0.0.1');
 for (const signal of ['SIGTERM', 'SIGINT'])
   process.on(signal, async () => {

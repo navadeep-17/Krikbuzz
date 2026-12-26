@@ -49,3 +49,7 @@ The typeface is Archivo (SIL Open Font License, licence included). The crests, b
 No real Gemini request was made. Automated tests use stand-in providers that production code never loads. The current model name and prices came from Google's public documentation and need confirming in the owner's account.
 
 Submitted work should be described as built with AI coding assistance.
+
+## Match centre integration — 26 December 2026
+
+Claude assisted with the match centre redesign and backend updates in the fork. Codex reviewed the integration, removed the browser replay cutoff, restricted model-proposed lookups to supported wording and added regression coverage for long offline gaps and misclassified questions. These tests use isolated model adapters.

@@ -79,3 +79,43 @@ test('a permissive model cannot broaden unsupported scopes or injected questions
   ])
     assert.match((await answerQuestion(db, 'demo', q, ai)).answer, /enough data/, q);
 });
+
+test('a mistaken model classification cannot turn an unrelated question into a score lookup', async (t) => {
+  const db = await testDB({ embedded: true });
+  t.after(() => db.close());
+  const ball = delivery(freshState(), { runs: 4 }, 1);
+  await db.query("INSERT INTO matches(id,state,seq) VALUES('demo',$1,1)", [
+    JSON.stringify(ball.state),
+  ]);
+  await db.query(
+    "INSERT INTO balls(match_id,seq,innings,over_no,payload) VALUES('demo',1,1,1,$1)",
+    [JSON.stringify(ball)],
+  );
+  const ask = (question, plan) =>
+    answerQuestion(db, 'demo', question, { enabled: true, plan: async () => plan });
+  for (const question of [
+    'what is my exam score?',
+    'what is the score in football?',
+    'how many runs did dhoni score?',
+    'what is the temperature right now?',
+    'give me the lowdown on the team in football',
+  ]) {
+    const result = await ask(question, { intent: 'score' });
+    assert.equal(result.refused, true, question);
+    assert.equal(result.plan, null);
+  }
+  assert.equal((await ask('whos smashing it right now', { intent: 'score' })).refused, true);
+  assert.equal(
+    (await ask('whos smashing it right now', { intent: 'top_scorer', innings: 1 })).refused,
+    true,
+  );
+  for (const [question, intent] of [
+    ['who is smashing it out there right now', 'top_scorer'],
+    ['give me the lowdown on how the side is going', 'innings_summary'],
+    ['how fast are they going', 'run_rate'],
+  ]) {
+    const result = await ask(question, { intent });
+    assert.equal(result.refused, false, question);
+    assert.equal(result.source, 'ai-assisted');
+  }
+});

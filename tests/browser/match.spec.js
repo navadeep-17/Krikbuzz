@@ -110,10 +110,11 @@ test('actual socket disconnect replays all missing deliveries and offline reload
   await expect(page.locator('.prediction-submit')).toContainText('Waiting for live score');
   await page.waitForTimeout(6500);
   const cursor = await page.evaluate(() => JSON.parse(localStorage.getItem('krikbuzz-score')).seq);
-  // Deliberately simulate a long persisted gap beyond the 60-item visible feed.
+  // Cross the old 600-ball cutoff and multiple 250-ball replay batches.
   await page.evaluate(() => {
     const saved = JSON.parse(localStorage.getItem('krikbuzz-score'));
-    saved.seq = Math.max(0, saved.seq - 65);
+    saved.seq -= 650;
+    saved.recent = [];
     localStorage.setItem('krikbuzz-score', JSON.stringify(saved));
   });
   const persisted = await page.evaluate(
@@ -128,6 +129,7 @@ test('actual socket disconnect replays all missing deliveries and offline reload
   await expect(page.getByText('Live updates', { exact: true })).toBeVisible();
   await expect(page.locator('.feed-entry')).toHaveCount(60);
   const replayed = await page.evaluate(() => window.__deliveries);
+  expect(replayed.length).toBeGreaterThanOrEqual(650);
   expect(replayed[0]).toBe(persisted + 1);
   expect(replayed).toEqual(Array.from({ length: replayed.length }, (_, i) => persisted + i + 1));
 });
