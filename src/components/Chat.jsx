@@ -1,140 +1,168 @@
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { ArrowDown, LoaderCircle, Send } from 'lucide-react';
 import { api } from '../api.js';
+import { apiRoot, clock, plural } from '../config.js';
+import { Notice, Skeleton } from './Bits.jsx';
 
-import React, { useState, useEffect, useRef } from 'react';
+const LIMIT = 280,
+  GROUP_MS = 120000;
+const initials = (name) =>
+  name
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => [...part][0]?.toUpperCase())
+    .join('');
+const tone = (id) => [...String(id)].reduce((n, c) => (n + c.charCodeAt(0)) % 5, 0);
 
-import { ArrowUpRight, Send, MessageCircle, ShieldCheck, LoaderCircle } from 'lucide-react';
-
-import { apiRoot } from '../config.js';
-import { ResourceNotice } from './ResourceNotice.jsx';
-export function Chat({ messages, session, requireAuth, historyError, retry, onPosted }) {
+export function Chat({ chat, session, requireAuth, onExpired, connection }) {
+  const { messages, error: historyError, loaded, retry, onPosted } = chat;
   const [text, setText] = useState(''),
     [busy, setBusy] = useState(false),
-    [error, setError] = useState('');
-  const scroll = useRef(null);
-  const nearBottom = useRef(true);
+    [error, setError] = useState(''),
+    [unread, setUnread] = useState(0);
+  const scroller = useRef(null),
+    input = useRef(null),
+    atEnd = useRef(true),
+    lastId = useRef(null);
+  const newest = messages.at(-1)?.id;
+  useLayoutEffect(() => {
+    if (!newest || newest === lastId.current) return;
+    const known = messages.findIndex((m) => m.id === lastId.current);
+    const added = messages.slice(known + 1).filter((m) => m.userId !== session?.user.id);
+    lastId.current = newest;
+    if (atEnd.current || messages.at(-1).userId === session?.user.id)
+      scroller.current.scrollTop = scroller.current.scrollHeight;
+    else setUnread((n) => n + added.length);
+  }, [newest, messages, session]);
+  // A hidden panel has no height. Settle at the newest message when it becomes visible.
   useEffect(() => {
-    if (nearBottom.current && scroll.current)
-      scroll.current.scrollTop = scroll.current.scrollHeight;
-  }, [messages]);
-  const send = async (e) => {
-    e.preventDefault();
-    if (!session) {
-      requireAuth();
-      return;
-    }
+    const observer = new ResizeObserver(() => {
+      if (atEnd.current && scroller.current)
+        scroller.current.scrollTop = scroller.current.scrollHeight;
+    });
+    observer.observe(scroller.current);
+    return () => observer.disconnect();
+  }, []);
+  const toEnd = () => {
+    scroller.current.scrollTop = scroller.current.scrollHeight;
+    setUnread(0);
+  };
+  const send = async (event) => {
+    event.preventDefault();
+    if (!session) return requireAuth('Create an account to join the chat.');
     if (!text.trim() || busy) return;
     setBusy(true);
     setError('');
     try {
       const { message } = await api(`${apiRoot}/chat`, { token: session.token, body: { text } });
-      onPosted?.(message);
+      onPosted(message);
       setText('');
-    } catch (e) {
-      setError(e.message);
+    } catch (failure) {
+      if (failure.status === 401) return onExpired();
+      setError(failure.message); // The draft stays in the box so it can be reworded.
     } finally {
       setBusy(false);
+      input.current?.focus();
     }
   };
+  const left = LIMIT - text.length;
   return (
-    <section tabIndex={-1} className="chat panel" id="fan-chat">
-      <div className="chat-heading">
-        <div>
-          <MessageCircle size={19} />
-          <h2>The stands</h2>
-        </div>
-        <span className="chat-live">
-          <span className="tiny-dot" /> FAN CHAT
-        </span>
-      </div>
-      <p className="chat-subtitle">Different jerseys. Same love for the game.</p>
-      {historyError && <ResourceNotice error={historyError} retry={retry} />}
+    <section tabIndex={-1} className="chat panel" id="fan-chat" aria-label="Fan chat">
+      {connection !== 'live' && connection !== 'connecting' && (
+        <p className="panel-note" role="status">
+          {connection === 'offline'
+            ? 'You are offline. Messages will load when you are back.'
+            : 'Reconnecting. New messages will catch up.'}
+        </p>
+      )}
       <div
         className="chat-scroll"
-        ref={scroll}
-        onScroll={(e) => {
-          const el = e.currentTarget;
-          nearBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+        ref={scroller}
+        onScroll={(event) => {
+          const el = event.currentTarget;
+          atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+          if (atEnd.current && unread) setUnread(0);
         }}
         role="log"
         aria-label="Fan messages"
-        aria-live="polite"
-        aria-relevant="additions"
+        tabIndex={0}
       >
-        {messages.length ? (
-          messages.map((m) => (
+        {messages.map((m, i) => {
+          const previous = messages[i - 1];
+          const grouped =
+            previous?.userId === m.userId && m.createdAt - previous.createdAt < GROUP_MS;
+          return (
             <div
-              className={`chat-message ${m.userId === session?.user.id ? 'own' : ''}`}
+              className={`message${grouped ? ' grouped' : ''}${m.userId === session?.user.id ? ' own' : ''}`}
               key={m.id}
             >
-              <span className={`chat-avatar hue-${m.name.charCodeAt(0) % 4}`}>
-                {m.name.slice(0, 1).toUpperCase()}
-              </span>
-              <div>
-                <div className="chat-message-top">
+              {!grouped && (
+                <p className="message-by">
+                  <span className={`initials tone-${tone(m.userId)}`} aria-hidden="true">
+                    {initials(m.name)}
+                  </span>
                   <strong>{m.name}</strong>
-                  <time dateTime={new Date(Number(m.createdAt)).toISOString()}>
-                    {new Date(Number(m.createdAt)).toLocaleTimeString([], {
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })}
-                  </time>
-                </div>
-                <p>{m.text}</p>
-              </div>
+                  <time dateTime={new Date(m.createdAt).toISOString()}>{clock(m.createdAt)}</time>
+                </p>
+              )}
+              <p className="message-text">{m.text}</p>
             </div>
-          ))
-        ) : (
-          <div className="chat-empty">
-            <div className="empty-chat-art">
-              <MessageCircle size={28} />
-              <span>🏏</span>
+          );
+        })}
+        {!messages.length &&
+          (historyError ? (
+            <Notice error={historyError} retry={retry} />
+          ) : loaded ? (
+            <div className="empty">
+              <h3>No messages yet</h3>
+              <p>Say what you made of that last ball.</p>
             </div>
-            <h3>Every match needs a crowd.</h3>
-            <p>
-              Be the first voice in the stands.
-              <br />A good “What a shot!” goes a long way.
-            </p>
-            <span className="welcome-chip">The chat is open. Set the tone.</span>
-          </div>
-        )}
+          ) : (
+            <Skeleton rows={5} label="Loading chat" />
+          ))}
       </div>
+      {unread > 0 && (
+        <button className="new-messages" onClick={toEnd}>
+          <ArrowDown size={15} aria-hidden="true" /> {plural(unread, 'new message')}
+        </button>
+      )}
       {error && (
-        <p className="form-error chat-error" role="alert">
+        <p className="form-error" role="alert">
           {error}
         </p>
       )}
-      <form onSubmit={send} className="chat-form">
+      <form onSubmit={send} className="composer">
         <label className="sr-only" htmlFor="chat-text">
           Your chat message
         </label>
         <input
           id="chat-text"
-          placeholder={session ? 'Got something to cheer about?' : 'Join the conversation…'}
+          ref={input}
+          placeholder={session ? 'Write a message' : 'Sign in to join the chat'}
           value={text}
-          onChange={(e) => setText(e.target.value)}
-          maxLength={280}
+          onChange={(event) => setText(event.target.value)}
+          maxLength={LIMIT}
+          autoComplete="off"
+          enterKeyHint="send"
+          aria-describedby="chat-help"
         />
         <button
-          className="send-button"
+          className="icon-submit"
           type="submit"
           aria-label={session ? 'Send message' : 'Sign in to chat'}
           disabled={busy || (!!session && !text.trim())}
         >
-          {busy ? <LoaderCircle size={16} className="spin" /> : <Send size={16} />}
+          {busy ? <LoaderCircle size={18} className="spin" /> : <Send size={18} />}
         </button>
       </form>
-      <div className="chat-bottom">
-        <ShieldCheck size={12} />
-        <span>AI moderated. Cricket banter welcome.</span>
-      </div>
-      {!session && (
-        <button className="chat-signin" onClick={requireAuth}>
-          Find your voice.{' '}
-          <strong>
-            Sign in to chat <ArrowUpRight size={12} />
-          </strong>
-        </button>
-      )}
+      <p className="composer-help" id="chat-help">
+        <span>Checked before posting. Five messages per 10 seconds.</span>
+        {left <= 80 && (
+          <span className={left <= 20 ? 'low' : ''} role="status">
+            {left} left
+          </span>
+        )}
+      </p>
     </section>
   );
 }

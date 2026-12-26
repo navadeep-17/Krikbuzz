@@ -1,105 +1,151 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { ArrowUp } from 'lucide-react';
+import { inningsName, outcomeOf, plural } from '../config.js';
+import { FILTERS, useFeed } from '../hooks/useFeed.js';
+import { BallChip, Notice, Skeleton } from './Bits.jsx';
 
-import { ChevronDown, Sparkles, ShieldCheck, Activity } from 'lucide-react';
+const NAMES = { all: 'All balls', wickets: 'Wickets', boundaries: 'Boundaries', extras: 'Extras' };
+const EMPTY = {
+  all: 'The first ball will appear here as soon as it is bowled.',
+  wickets: 'No wickets have fallen in the stored innings yet.',
+  boundaries: 'No boundaries yet.',
+  extras: 'No extras yet.',
+};
 
-import { BallChip } from './BallChip.jsx';
-export function Commentary({ balls, match }) {
-  const s = match.state;
-  const over = balls.at(-1)?.over || 1;
-  const current = balls.filter((b) => b.innings === s.innings && b.over === over);
+export function InningsReport({ report, open = false }) {
+  if (!report) return null;
+  return (
+    <details className="report" open={open}>
+      <summary>
+        <span>
+          <strong>{report.headline || `${inningsName(report.innings)} report`}</strong>
+          {report.headline && <span>{inningsName(report.innings)}</span>}
+        </span>
+      </summary>
+      <ul>
+        {report.highlights.map((line) => (
+          <li key={line}>{line}</li>
+        ))}
+      </ul>
+      <p className="source">
+        {report.source === 'ai-assisted'
+          ? 'Chosen by AI from recorded facts'
+          : 'Written from recorded facts'}
+      </p>
+    </details>
+  );
+}
+
+function OverEnd({ ball, entries }) {
+  const over = entries.filter((b) => b.innings === ball.innings && b.over === ball.over);
+  const whole = over[0]?.label?.endsWith('.1') && over[0].seq > entries[0].seq;
+  return (
+    <li className="over-end">
+      <strong>{ball.inningsComplete ? 'End of the innings' : `End of over ${ball.over}`}</strong>
+      <span>
+        {whole &&
+          `${plural(
+            over.reduce((n, b) => n + b.runs, 0),
+            'run',
+          )} off ${ball.bowler}`}
+      </span>
+      <span className="over-score">
+        {ball.score.runs}/{ball.score.wickets}
+      </span>
+    </li>
+  );
+}
+
+export function Commentary({ balls, report, connection }) {
   const [filter, setFilter] = useState('all');
-  const visible = [...balls]
-    .reverse()
-    .filter((b) => filter === 'all' || (filter === 'wickets' ? b.wicket : b.runs >= 4 && !b.extra));
+  const [heldAt, setHeldAt] = useState(null);
+  const top = useRef(null);
+  const latest = balls.at(-1)?.seq || 0;
+  const latestRef = useRef(latest);
+  latestRef.current = latest;
+
+  // While someone is reading further down, new balls wait behind a button so the text under
+  // their eyes never moves.
+  useEffect(() => {
+    const check = () => {
+      const away = top.current && top.current.getBoundingClientRect().top < -160;
+      setHeldAt((held) => (away ? (held ?? latestRef.current) : null));
+    };
+    window.addEventListener('scroll', check, { passive: true });
+    return () => window.removeEventListener('scroll', check);
+  }, []);
+  const { entries, older, busy, more, error } = useFeed(filter, balls, heldAt !== null);
+  const shown = heldAt === null ? entries : entries.filter((b) => b.seq <= heldAt);
+  const waiting = entries.length - shown.length;
+  const jump = () => {
+    setHeldAt(null);
+    const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    top.current.scrollIntoView({ block: 'center', behavior: calm ? 'auto' : 'smooth' });
+  };
+
   return (
     <div className="commentary">
-      <div className="feed-title">
-        <h2>The match, as it happens</h2>
-        <div className="filter-control">
-          <label className="sr-only" htmlFor="feed-filter">
-            Filter commentary
-          </label>
-          <select id="feed-filter" value={filter} onChange={(e) => setFilter(e.target.value)}>
-            <option value="all">All balls</option>
-            <option value="boundaries">Boundaries</option>
-            <option value="wickets">Wickets</option>
-          </select>
-          <ChevronDown size={12} />
-        </div>
+      <InningsReport report={report} />
+      <div className="feed-controls" ref={top} role="group" aria-label="Filter commentary">
+        {Object.keys(FILTERS).map((key) => (
+          <button key={key} aria-pressed={filter === key} onClick={() => setFilter(key)}>
+            {NAMES[key]}
+          </button>
+        ))}
       </div>
-      <div className="over-summary">
-        <div>
-          <span className="over-summary-label">OVER {over}</span>
-          <strong>{balls.at(-1)?.completedOverRuns ?? s.overRuns} runs</strong>
-        </div>
-        <div className="over-balls">
-          {current.map((b) => (
-            <BallChip key={b.seq} ball={b} small />
-          ))}
-        </div>
-        <span className="over-summary-score">
-          {s.runs}/{s.wickets}
-        </span>
-      </div>
-      <div className="feed-entries">
-        {visible.length ? (
-          visible.map((b, i) => (
-            <article className={`feed-entry ${i === 0 ? 'latest' : ''}`} key={b.seq}>
-              <div className="delivery-time">
-                <strong>{b.label}</strong>
-                <span>INN {b.innings}</span>
-              </div>
-              <BallChip ball={b} />
-              <div className="delivery-copy">
-                <div className="delivery-head">
-                  <strong>
-                    {b.wicket
-                      ? 'WICKET!'
-                      : b.extra
-                        ? `${b.extra === 'wide' ? 'Wide' : 'No ball'}`
-                        : b.runs === 6
-                          ? 'SIX!'
-                          : b.runs === 4
-                            ? 'FOUR!'
-                            : b.runs === 0
-                              ? 'Dot ball'
-                              : `${b.runs} ${b.runs === 1 ? 'run' : 'runs'}`}
-                  </strong>
-                  {i === 0 && filter === 'all' && <span className="new-label">LATEST</span>}
-                  <span className="delivery-score">
-                    {b.state.runs}/{b.state.wickets}
-                  </span>
-                </div>
-                <p>{b.commentary}</p>
-                <span className="commentary-source">
-                  {b.commentarySource === 'ai-assisted' ? (
-                    <>
-                      <Sparkles size={10} /> AI-assisted commentary
-                    </>
-                  ) : (
-                    <>
-                      <Activity size={10} /> Ball data commentary
-                    </>
-                  )}
-                </span>
-              </div>
-            </article>
-          ))
-        ) : (
-          <div className="empty-state">
-            <Activity size={26} />
-            <h3>
-              {filter === 'all' ? 'The next chapter is on its way' : 'No matching deliveries yet'}
-            </h3>
-            <p>
-              {filter === 'all' ? 'The first ball will appear here.' : 'Try viewing all balls.'}
-            </p>
-          </div>
-        )}
-      </div>
-      <div className="feed-footnote">
-        <ShieldCheck size={12} /> Commentary grounded in each delivery. No made-up stats.
-      </div>
+      {waiting > 0 && (
+        <button className="new-balls" onClick={jump}>
+          <ArrowUp size={16} aria-hidden="true" /> {plural(waiting, 'new ball')}
+        </button>
+      )}
+      {shown.length ? (
+        <ol className="feed">
+          {[...shown].reverse().map((ball) => {
+            const { kind, word } = outcomeOf(ball);
+            const newest = ball.seq === latest;
+            return (
+              <React.Fragment key={ball.seq}>
+                {filter === 'all' && (ball.overComplete || ball.inningsComplete) && (
+                  <OverEnd ball={ball} entries={shown} />
+                )}
+                <li className={`feed-entry entry-${kind}${newest ? ' newest' : ''}`}>
+                  <span className="ball-no">{ball.label}</span>
+                  <BallChip ball={ball} />
+                  <div>
+                    <p className="who">
+                      <strong>{word}</strong>
+                      <span>
+                        {ball.bowler} to {ball.batter}
+                      </span>
+                      <span className="after">
+                        {ball.score.runs}/{ball.score.wickets}
+                      </span>
+                    </p>
+                    <p>{ball.commentary}</p>
+                    {ball.commentarySource === 'ai-assisted' && (
+                      <p className="source">AI wording, recorded facts</p>
+                    )}
+                  </div>
+                </li>
+              </React.Fragment>
+            );
+          })}
+        </ol>
+      ) : busy ? (
+        <Skeleton rows={6} label="Loading commentary" />
+      ) : (
+        !error && <Notice>{EMPTY[filter]}</Notice>
+      )}
+      {error && <Notice error={error} retry={older} />}
+      {shown.length > 0 && more && !error && (
+        <button
+          className="button quiet load-older"
+          onClick={older}
+          disabled={busy || connection === 'offline'}
+        >
+          {busy ? 'Loading…' : 'Load older balls'}
+        </button>
+      )}
     </div>
   );
 }

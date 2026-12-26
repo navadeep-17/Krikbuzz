@@ -1,91 +1,113 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { ArrowUp, LoaderCircle, Mic, Square, Volume2 } from 'lucide-react';
 import { api } from '../api.js';
+import { apiRoot, clock } from '../config.js';
+import { useDictation, useReader } from '../hooks/useSpeech.js';
 
-import React, { useState } from 'react';
+const STARTERS = [
+  'Who is the top scorer?',
+  'What is the current partnership?',
+  'What happened in the last over?',
+  'Which bowler has the best economy?',
+];
 
-import { ArrowUpRight, ArrowRight, Sparkles, ShieldCheck, Mic, LoaderCircle } from 'lucide-react';
-
-import { apiRoot } from '../config.js';
-export function Ask({ session, requireAuth, enabled }) {
+export function Ask({ session, requireAuth, onExpired, available }) {
   const [question, setQuestion] = useState(''),
-    [answer, setAnswer] = useState(null),
+    [thread, setThread] = useState([]),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('');
-  const ask = async (q) => {
-    if (busy) return;
-    if (!session) {
-      requireAuth();
-      return;
-    }
-    if (q.trim().length < 3) return;
-    setQuestion(q);
+  const context = useRef(null),
+    end = useRef(null),
+    nextId = useRef(1);
+  const voice = useDictation(setQuestion, setError);
+  const reader = useReader();
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: 'nearest' });
+  }, [thread.length, busy]);
+
+  const ask = async (text) => {
+    const asked = text.trim();
+    if (busy || asked.length < 3) return;
+    if (!session) return requireAuth('Create an account to ask about the match.');
     setBusy(true);
     setError('');
+    setQuestion(asked);
     try {
-      const d = await api(`${apiRoot}/ask`, { token: session.token, body: { question: q } });
-      setAnswer(d);
-    } catch (e) {
-      setError(e.message);
+      const reply = await api(`${apiRoot}/ask`, {
+        token: session.token,
+        timeoutMs: 15000,
+        body: { question: asked, context: context.current },
+      });
+      if (reply.plan) context.current = reply.plan; // lets "what about Head?" work
+      setThread((t) =>
+        [...t, { ...reply, id: nextId.current++, asked, at: Date.now() }].slice(-20),
+      );
+      setQuestion('');
+    } catch (failure) {
+      if (failure.status === 401) return onExpired();
+      setError(failure.message);
     } finally {
       setBusy(false);
     }
   };
-  const speech = () => {
-    const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!Recognition) {
-      setError('Voice input is not supported in this browser. Type your question below.');
-      return;
-    }
-    const r = new Recognition();
-    r.lang = 'en-IN';
-    r.onresult = (e) => {
-      setQuestion(e.results[0][0].transcript);
-    };
-    r.onerror = () => setError('Could not hear you. Try typing your question.');
-    r.start();
-  };
+  const suggestions = thread.at(-1)?.suggestions || STARTERS;
+
   return (
-    <section tabIndex={-1} className="ask panel" id="ask-match">
-      <div className="card-title">
-        <span className="icon-tile purple">
-          <Sparkles size={18} />
-        </span>
-        <h3>Ask the match</h3>
-        <span className="ai-badge">{enabled ? 'AI' : 'DATA'}</span>
+    <section tabIndex={-1} className="ask panel" id="ask-match" aria-label="Ask the match">
+      <div className="ask-thread" role="log" aria-label="Questions and answers" tabIndex={0}>
+        {!thread.length && (
+          <p className="ask-intro">
+            Ask about any score, player, over or innings. Every number comes from the recorded
+            balls, and if the scorebook does not have it, you will be told so.
+          </p>
+        )}
+        {thread.map((entry) => (
+          <article key={entry.id}>
+            <p className="asked">{entry.asked}</p>
+            <div className={`answer${entry.refused ? ' refused' : ''}`}>
+              <p>{entry.answer}</p>
+              <p className="source">
+                {entry.refused
+                  ? 'Not in the scorebook'
+                  : `From the scorebook, as of ball ${entry.asOfSeq} at ${clock(entry.at)}`}
+                {reader.supported && (
+                  <button
+                    className="read-aloud"
+                    aria-pressed={reader.reading === entry.id}
+                    onClick={() => reader.toggle(entry.id, entry.answer)}
+                  >
+                    {reader.reading === entry.id ? <Square size={14} /> : <Volume2 size={15} />}
+                    {reader.reading === entry.id ? 'Stop' : 'Read aloud'}
+                  </button>
+                )}
+              </p>
+            </div>
+          </article>
+        ))}
+        {busy && (
+          <p className="checking" role="status">
+            <LoaderCircle size={16} className="spin" aria-hidden="true" /> Checking the scorebook
+          </p>
+        )}
+        <div ref={end} />
       </div>
-      <h2>
-        A little insight.
-        <br />A lot more cricket.
-      </h2>
-      <p>Your questions. Answers from the scorebook.</p>
-      <div className="ask-suggestions">
-        {['Who is the top scorer?', 'What’s the current run rate?'].map((q) => (
-          <button key={q} disabled={busy} onClick={() => ask(q)}>
+      <div className="suggestions" role="group" aria-label="Suggested questions">
+        {suggestions.map((q) => (
+          <button key={q} disabled={busy || !available} onClick={() => ask(q)}>
             {q}
-            <ArrowUpRight size={13} />
           </button>
         ))}
       </div>
-      {answer && (
-        <div className="ask-answer" role="status">
-          <span>
-            <Sparkles size={12} /> FROM THE SCOREBOOK
-          </span>
-          <p>{answer.answer}</p>
-          <small>
-            As of ball #{answer.asOfSeq} · Innings {answer.innings}
-          </small>
-        </div>
-      )}
       {error && (
         <p className="form-error" role="alert">
           {error}
         </p>
       )}
       <form
-        className="ask-form"
-        onSubmit={(e) => {
-          e.preventDefault();
-          ask(question);
+        className="composer"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void ask(question);
         }}
       >
         <label className="sr-only" htmlFor="ask-question">
@@ -94,33 +116,44 @@ export function Ask({ session, requireAuth, enabled }) {
         <input
           id="ask-question"
           maxLength={300}
-          placeholder="Ask a match question…"
+          autoComplete="off"
+          enterKeyHint="send"
+          placeholder={voice.listening ? 'Listening…' : 'Ask about the match'}
           value={question}
-          onChange={(e) => setQuestion(e.target.value)}
+          onChange={(event) => setQuestion(event.target.value)}
         />
-        <button
-          type="button"
-          onClick={speech}
-          className="voice-button"
-          aria-label="Dictate question"
-        >
-          <Mic size={15} />
-        </button>
+        {voice.supported && (
+          <button
+            type="button"
+            onClick={() => {
+              setError('');
+              voice.toggle();
+            }}
+            className={`icon-plain${voice.listening ? ' listening' : ''}`}
+            aria-label={voice.listening ? 'Stop listening' : 'Ask by voice'}
+            aria-pressed={voice.listening}
+          >
+            {voice.listening ? <Square size={16} /> : <Mic size={18} />}
+          </button>
+        )}
         <button
           type="submit"
-          className="ask-submit"
-          disabled={busy || question.trim().length < 3}
+          className="icon-submit"
+          disabled={busy || !available || question.trim().length < 3}
           aria-label="Ask question"
         >
-          {busy ? <LoaderCircle className="spin" size={16} /> : <ArrowRight size={17} />}
+          <ArrowUp size={18} />
         </button>
       </form>
-      <div className="ask-grounded">
-        <ShieldCheck size={12} />
-        {enabled
-          ? 'Grounded in live data. Never guesswork.'
-          : 'Stored-data fallback · AI not configured'}
-      </div>
+      <p className="composer-help">
+        <span role="status">
+          {voice.listening
+            ? 'Listening. Check the text before you send it.'
+            : available
+              ? 'Answers use recorded match data only.'
+              : 'Answers are available once you are back online.'}
+        </span>
+      </p>
     </section>
   );
 }

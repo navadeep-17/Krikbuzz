@@ -1,0 +1,402 @@
+/* A hand-operated ground scoreboard: painted green boards and number plates that drop in. */
+.board {
+  position: relative;
+  background: var(--board);
+  color: var(--board-ink);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.board :focus-visible {
+  outline-color: #fff;
+}
+.board-loading {
+  height: 330px;
+}
+.board-dim {
+  color: var(--board-dim);
+}
+.board-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 24px;
+  background: var(--board-deep);
+  font-size: 14px;
+}
+.fixture {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 18px;
+  color: var(--board-dim);
+}
+.fixture strong {
+  color: var(--board-ink);
+  font-weight: 650;
+}
+.connection {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.lamp {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--six);
+}
+.is-live .lamp {
+  background: #ff5a43;
+}
+.is-offline .lamp {
+  background: var(--board-dim);
+}
+.board-main {
+  display: grid;
+  grid-template-columns: minmax(400px, 1fr) minmax(0, 1.05fr);
+}
+.tally {
+  padding: 20px 24px 20px;
+}
+.board h1 {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 24px;
+  line-height: 1.2;
+  font-weight: 750;
+  font-stretch: 88%;
+}
+.innings-tag {
+  font-size: 15px;
+  font-weight: 500;
+  font-stretch: 100%;
+}
+.score {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 14px 0;
+}
+.plates {
+  display: inline-flex;
+  gap: 4px;
+}
+.plate {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 58px;
+  height: 88px;
+  border-radius: 4px;
+  background: var(--plate);
+  box-shadow: inset 0 0 0 1px var(--board-line);
+  font-size: 84px;
+  line-height: 1;
+  font-weight: 800;
+  font-stretch: 68%;
+  overflow: hidden;
+}
+.plate > span {
+  white-space: pre;
+  animation: drop 0.34s cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+/* the joint between the two halves of a plate */
+.plate::after {
+  content: '';
+  position: absolute;
+  inset: calc(50% - 1px) 0 auto;
+  height: 2px;
+  background: color-mix(in srgb, var(--plate) 70%, transparent);
+}
+@keyframes drop {
+  from {
+    transform: translateY(-100%);
+  }
+}
+.for {
+  color: var(--board-dim);
+  font-size: 18px;
+}
+.overs {
+  display: grid;
+  margin-left: 8px;
+  color: var(--board-dim);
+  font-size: 14px;
+}
+.overs strong {
+  color: var(--board-ink);
+  font-size: 34px;
+  line-height: 1.1;
+  font-weight: 700;
+  font-stretch: 78%;
+  font-variant-numeric: tabular-nums;
+}
+.situation {
+  font-size: 18px;
+  font-weight: 600;
+  min-height: 27px;
+}
+.crease {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 24px;
+  border-left: 1px solid var(--board-line);
+}
+.crease table {
+  font-size: 17px;
+}
+.crease thead {
+  color: var(--board-dim);
+  font-size: 14px;
+}
+.crease th[scope='row'] {
+  font-weight: 600;
+}
+.crease td,
+.crease th {
+  padding: 7px 0;
+}
+.crease td,
+.crease thead th:not(:first-child) {
+  width: 56px;
+  text-align: right;
+}
+.crease tbody tr {
+  border-top: 1px solid var(--board-line);
+}
+.crease .strong {
+  font-weight: 750;
+  font-size: 20px;
+}
+.strike {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 10px;
+  border-radius: 50%;
+  background: var(--six);
+  vertical-align: 2px;
+}
+.strike.off {
+  background: transparent;
+}
+.innings-over {
+  padding: 24px 0;
+  font-size: 18px;
+}
+.crease-notes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 20px;
+  font-size: 15px;
+}
+.crease-notes dt,
+.facts dt {
+  color: var(--board-dim);
+  font-size: 14px;
+}
+.crease-notes dd {
+  min-height: 22px;
+}
+.board-over {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  align-items: center;
+  gap: 16px;
+  min-height: 56px;
+  padding: 10px 24px;
+  border-top: 1px solid var(--board-line);
+}
+.board-over h2 {
+  font-size: 15px;
+  font-weight: 650;
+}
+.board-over ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-height: 30px;
+}
+.board .chip-run {
+  background: #f3f7f4;
+  color: #0e1f18;
+}
+.board .chip-dot {
+  background: var(--plate);
+  color: var(--board-dim);
+}
+.board .chip-four {
+  background: #1f9a69;
+  color: #04140d;
+}
+.board .chip-extra {
+  background: #9db7d3;
+  color: #10202f;
+}
+.board .chip-wicket {
+  background: #e0452f;
+  color: #fff;
+}
+.board-over li:last-child .chip {
+  animation: land 0.3s ease-out;
+}
+@keyframes land {
+  from {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+}
+.latest-line {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 36px;
+  padding: 12px 24px;
+  background: var(--board-deep);
+}
+.facts dd {
+  font-size: 18px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.board-stale {
+  padding: 10px 24px;
+  background: var(--six);
+  color: var(--six-ink);
+  font-size: 15px;
+  font-weight: 600;
+}
+/* Outcome feedback: one edge of the board lights up, once, in the colour of the ball. */
+.board::before {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  inset: 0 0 auto;
+  height: 4px;
+  background: transparent;
+}
+.board[data-outcome='four']::before {
+  background: #35c48a;
+}
+.board[data-outcome='six']::before {
+  background: var(--six);
+}
+.board[data-outcome='wicket']::before {
+  background: #ff5a43;
+}
+.board[data-outcome='extra']::before {
+  background: #9db7d3;
+}
+.mini-score {
+  display: none;
+}
+
+@media (max-width: 899px) {
+  .board {
+    border-radius: 0;
+    margin: 0 calc(var(--gutter) * -1);
+  }
+  .board-main {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .board-top,
+  .facts,
+  .board-over,
+  .board-stale {
+    padding-inline: var(--gutter);
+  }
+  .tally {
+    padding: 14px var(--gutter) 12px;
+  }
+  .crease {
+    padding: 8px var(--gutter) 12px;
+    border-left: 0;
+    border-top: 1px solid var(--board-line);
+  }
+  .facts {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px 12px;
+  }
+}
+@media (max-width: 599px) {
+  .wide-only {
+    display: none;
+  }
+  .fixture span {
+    font-size: 13px;
+  }
+  .board-top {
+    padding-block: 7px;
+  }
+  .board h1 {
+    font-size: 20px;
+  }
+  .score {
+    gap: 9px;
+    margin: 10px 0;
+  }
+  .plate {
+    width: 42px;
+    height: 64px;
+    font-size: 62px;
+  }
+  .plates {
+    gap: 3px;
+  }
+  .for {
+    font-size: 16px;
+  }
+  .overs {
+    margin-left: 4px;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  .overs strong {
+    font-size: 28px;
+  }
+  .situation {
+    font-size: 16px;
+    min-height: 24px;
+  }
+  .crease table {
+    font-size: 16px;
+  }
+  .crease td,
+  .crease thead th:not(:first-child) {
+    width: 46px;
+  }
+  .crease-notes {
+    font-size: 14px;
+  }
+  .crease-notes dd {
+    min-height: 42px;
+  }
+  .board-over {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 8px 12px;
+  }
+  .latest-line {
+    grid-column: 1 / -1;
+    min-height: 44px;
+    font-size: 15px;
+  }
+}
+@media (max-width: 359px) {
+  .plate {
+    width: 36px;
+    height: 56px;
+    font-size: 54px;
+  }
+}

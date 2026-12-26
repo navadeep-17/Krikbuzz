@@ -10,7 +10,7 @@ const ai = {
   intent: async () => 'score',
 };
 const app = await createApp({ db, ai, interval: 1000, seedCount: 90 });
-app.server.listen(3100, '127.0.0.1');
+app.server.listen(Number(process.env.PORT || 3100), '127.0.0.1');
 for (const signal of ['SIGTERM', 'SIGINT'])
   process.on(signal, async () => {
     await app.close();
