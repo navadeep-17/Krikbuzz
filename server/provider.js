@@ -21,6 +21,7 @@ export function createProvider({
   baseURL = process.env.AI_BASE_URL,
   request = fetch,
   timeout = process.env.AI_TIMEOUT_MS,
+  maxTimeoutMs = 30000,
   concurrency = process.env.AI_MAX_CONCURRENT,
   dailyLimit = process.env.AI_DAILY_REQUEST_LIMIT,
   now = Date.now,
@@ -28,6 +29,7 @@ export function createProvider({
 } = {}) {
   key ??= provider === 'gemini' ? process.env.GEMINI_API_KEY : process.env.AI_API_KEY;
   timeout = boundedInteger(timeout, 2500, 10, 30000);
+  maxTimeoutMs = boundedInteger(maxTimeoutMs, 30000, 10, 30000);
   concurrency = boundedInteger(concurrency, 8, 1, 32);
   dailyLimit = boundedInteger(dailyLimit, 5000, 0, 1000000);
   const cache = new Map(),
@@ -154,7 +156,7 @@ export function createProvider({
     const started = performance.now();
     const response = await request(url, {
       method: 'POST',
-      signal: AbortSignal.timeout(options.timeoutMs || timeout),
+      signal: AbortSignal.timeout(Math.min(options.timeoutMs || timeout, maxTimeoutMs)),
       headers: { 'Content-Type': 'application/json', ...headers },
       body: JSON.stringify(body),
     });

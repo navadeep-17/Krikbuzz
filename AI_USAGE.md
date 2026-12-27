@@ -4,7 +4,7 @@
 
 The project was implemented with an AI coding assistant from the supplied problem statement and the owner's additional architecture requirements. Assistance covered the API, cricket reducer, PostgreSQL/Redis coordination, React UI, AI adapter/guardrails, tests and documentation. The owner must review and understand the implementation and describe this assistance honestly in any submission or interview.
 
-No real provider credentials were supplied during development. No live Gemini or Groq request has been claimed as tested. Automated provider tests use explicitly isolated mock HTTP responses; these mocks are not part of production code.
+The initial development checks ran without provider credentials. See the verification record below for subsequent Gemini checks. Automated provider tests use explicitly isolated mock HTTP responses; these mocks are not part of production code.
 
 ## Runtime AI integration
 
@@ -20,7 +20,7 @@ The primary provider is Gemini, configured server-side through environment varia
 ## Verification record
 
 - Provider request-format, cache, retry, circuit breaker and invalid-output tests: passed with automated mocks.
-- Real Gemini key, real moderation decisions, model availability/quota and deployment behavior: pending credentials and approved deployment.
+- The 27 December local acceptance run used Gemini with synthetic inputs. [TEST_LOG.md](TEST_LOG.md) records the results. Production quota and deployed behavior remain unverified.
 - No user account secrets, bearer tokens or password material are sent to the model.
 - No invented users, chat conversations or prediction standings are seeded into the product.
 

@@ -10,7 +10,7 @@ A live cricket match centre. A simulated India v Australia T20 runs around the c
 
 The match is simulated and the site says so on the board, in the footer and in every alert. Player names are real; every ball, score and result is generated.
 
-> **Status:** runs and is tested locally on real PostgreSQL and Redis. It has not been deployed, and no real Gemini request has been made yet, because both need the owner's credentials. See [what is not verified](#not-verified-yet).
+> The app has passed PostgreSQL and Redis checks in CI. See [the test log](TEST_LOG.md) for real Gemini results and [remaining checks](#not-verified-yet) for deployment and device coverage.
 
 ## What it does
 
@@ -128,17 +128,17 @@ Implemented and tested locally unless the last column says otherwise.
 | Live feed and data model    | One transaction per ball; laws checked over thousands of balls        |                                    |
 | Realtime and replay         | Cursor per socket, database as the log, Redis as the fast path        | Latency over the public internet   |
 | Predictions and leaderboard | Same row lock as the ball that closes the over, unique constraint     |                                    |
-| Fan chat                    | Local screen, AI review, exact sliding limit                          | Real model decisions               |
+| Fan chat                    | Local screen, AI review, exact sliding limit                          | Production moderation quality      |
 | AI commentary and Ask       | Placeholders and query plans; the model never supplies a number       | Real model quality, cost and quota |
 | G1 two instances            | Two processes, one killed mid-match, fans moved across                | Two hosted replicas                |
-| G2 innings report           | Exactly three stored facts, broadcast and kept                        | Real model selection               |
+| G2 innings report           | Exactly three stored facts, broadcast and kept                        | Hosted summary delivery            |
 | Offline PWA                 | Versioned shell; API responses are never cached                       | Install on a physical phone        |
 | Wicket push                 | Encrypted Web Push, sent at most once                                 | Delivery to a physical phone       |
 | Voice Ask                   | Editable transcript, stop, read aloud, typed fallback                 | A real microphone                  |
 
 ## Not verified yet
 
-- Real Gemini calls. `npm run accept:gemini` is ready and asks before spending; it needs a key.
+- Sustained Gemini quota, cost and reliability under production traffic. The opt-in [Gemini check](docs/RELEASE.md#configure-genuine-gemini-locally) uses a separate local database.
 - A public deployment, its latency and its uptime to 31 January 2027. [DEPLOYMENT.md](DEPLOYMENT.md) has the steps and costs.
 - Push, voice and installation on physical devices. iPhones only allow push after adding the site to the Home Screen.
 - Docker on the development machine (its daemon was not running). CI builds and starts the full stack.

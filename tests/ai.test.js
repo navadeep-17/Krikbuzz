@@ -357,3 +357,24 @@ test('a burst of chat waits for a provider slot instead of being refused', async
   assert.ok(results.every((r) => r.status === 'fulfilled'));
   assert.equal(peak, 8);
 });
+
+test('the provider deadline cap also bounds long background commentary requests', async () => {
+  const provider = createProvider({
+    key: 'test',
+    maxTimeoutMs: 10,
+    request: async (_url, { signal }) =>
+      new Promise((_, reject) =>
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true }),
+      ),
+  });
+  const keepAlive = setTimeout(() => {}, 1500);
+  try {
+    await assert.rejects(
+      provider.json('write', {}, undefined, { lane: 'background', timeoutMs: 12000 }),
+      { name: 'TimeoutError' },
+    );
+    assert.equal(provider.metrics().timeouts, 2);
+  } finally {
+    clearTimeout(keepAlive);
+  }
+});

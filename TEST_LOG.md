@@ -119,3 +119,13 @@ A NUL character in chat, email, path or question now returns 400 instead of 500 
 ### Not run
 
 Real Gemini calls, a Docker build, GitHub CI for this branch, any public deployment, and physical phones. Push was tested with real encryption and a stand-in push service.
+
+## 27 December 2026 — real Gemini acceptance
+
+The initial local run passed 36 of 39 checks. The revised run on the working tree based on `06db2d4` passed **39 of 39** using `gemini-3.5-flash-lite` with isolated PGlite storage and 48 of 60 allowed attempts. The suite used real provider calls and synthetic match and chat data.
+
+- The informal top-scorer lookup returned Shubman Gill with 10 runs from 3 balls. The forecast refusal was verified against a fresh provider response before the application checked the same question.
+- Seven commentary scenarios, multilingual moderation samples, name checks, stored highlights and previous innings queries passed. Eight setup wickets used factual commentary to conserve calls before the final wicket and AI summary.
+- The simulator delivered 10 contiguous balls in each fault experiment. The 10 ms deadline triggered two actual timeouts. The missing-model and exhausted-budget scenarios also preserved delivery.
+- The main provider recorded three timeouts, two invalid responses and zero quota responses. The acceptance run passed despite these transient failures. This run measured in-process events and did not test public WebSocket latency.
+- Local Node suite passed 64 tests with three external infrastructure scenarios skipped. Formatting and whitespace checks passed.
