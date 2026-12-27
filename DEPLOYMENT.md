@@ -1,12 +1,85 @@
-# Railway deployment and operations
+# Deployment and operations
 
-## Current gate
+## Active AWS EC2 deployment — 27 December 2026
+
+- Public application: https://krikbuzz-13-202-116-101.sslip.io
+- Public repository: https://github.com/navadeep-17/Krikbuzz
+- Deployed source commit: `9240a0a635aa6e04013f6189c6ae2d7fa0aaf747` (CI [run 52064374638](https://github.com/navadeep-17/Krikbuzz/actions/runs/52064374638)).
+- Host: Ubuntu 24.04 ARM64, EC2 t4g.small in Mumbai (ap-south-1), 2 GiB RAM, 30 GiB gp3 root storage and 2 GiB swap.
+- Docker Compose runs the app, PostgreSQL and Redis on one host. Caddy terminates HTTPS and proxies the same-origin HTTP API and WebSocket to the app. The public address is an associated Elastic IP.
+- Production uses genuine Gemini with `AI_DAILY_REQUEST_LIMIT=100` and `SEED_DEMO_USERS=false`. This initial cap is intentionally lower than the historical Railway plan; sustained quota and billing have not been established.
+
+### Reproduce the deployment
+
+On a configured Ubuntu server with Docker Engine, Compose and Caddy, clone the public repository and check out the deployed commit. Create a host-local `.env` from `.env.example` (do not overwrite an existing one); set a unique database password, session secret and server-side Gemini key, use private service connection URLs, and keep the file private and out of Git. Set these non-secret production settings:
+
+```dotenv
+NODE_ENV=production
+AI_PROVIDER=gemini
+AI_MODEL=gemini-3.5-flash-lite
+AI_DAILY_REQUEST_LIMIT=100
+DB_POOL_MAX=8
+SIM_INTERVAL_MS=2500
+SEED_DEMO_USERS=false
+TRUST_PROXY=true
+PUBLIC_ORIGIN=https://krikbuzz-13-202-116-101.sslip.io
+```
+
+For a separate deployment, replace `PUBLIC_ORIGIN` and the Caddy hostname with your own HTTPS domain. The host uses a local, untracked `compose.production.yaml` override to ensure the database and Redis ports are not published:
+
+```yaml
+services:
+  app:
+    environment:
+      NODE_ENV: production
+    ports: !override
+      - '127.0.0.1:3000:3000'
+  postgres:
+    ports: !reset []
+  redis:
+    ports: !reset []
+```
+
+Start the stack and check the services:
+
+```sh
+sudo docker compose -f compose.yaml -f compose.production.yaml up -d --build
+sudo docker compose -f compose.yaml -f compose.production.yaml ps
+curl -fsS http://127.0.0.1:3000/api/health
+```
+
+The Caddy site configuration on the host is:
+
+```caddyfile
+krikbuzz-13-202-116-101.sslip.io {
+    reverse_proxy 127.0.0.1:3000
+}
+```
+
+Expose only HTTP and HTTPS publicly; restrict SSH to the operator's current trusted IPv4 address. Keep the EC2 instance running and the Elastic IP associated. Use the public endpoints to check both process health and simulator readiness:
+
+```sh
+curl -fsS https://krikbuzz-13-202-116-101.sslip.io/api/health
+curl -fsS https://krikbuzz-13-202-116-101.sslip.io/api/readiness
+```
+
+Initial verification is recorded in [TEST_LOG.md](TEST_LOG.md). The host-local override is intentionally not committed as a root file; the complete configuration is documented above.
+
+### Operations and credit safeguards
+
+The owner is using existing AWS promotional credits, not the proposed Railway plan below. Check the account's remaining credits, account-plan expiry and actual usage regularly, including compute, EBS and public IPv4 charges. Verify the account can remain active through 31 January 2027 without upgrading to paid resources; a credit balance or a free-tier eligibility label alone does not guarantee this. Review Gemini quota and billing separately. The application is single-host, not highly available, and physical-device testing, public load testing, backups and sustained uptime are not yet verified.
+
+Do not stop or terminate this host, release/change the Elastic IP, or remove persistent volumes while the submission is being evaluated. Monitor disk space, memory, Docker service status, health and sequence freshness. Back up PostgreSQL securely. Do not run the automated test suite against the live database.
+
+## Historical Railway proposal (not the active deployment)
+
+## Historical Railway gate
 
 The public repository is https://github.com/navadeep-17/Krikbuzz. No Railway project, database, Redis service or public app domain has been provisioned. **Do not provision paid resources until the owner approves a concrete Railway plan.** The owner will provide deployment access and the Gemini API key. Never paste secrets into Git commits or client configuration.
 
 The Dockerfile, `railway.json`, Compose definition and CI workflow are ready for review. Local Docker execution is pending because the Docker daemon was not running in the development environment. Run CI before deploying; confirm the configured model is available with the real key.
 
-## Cost estimate to 31 January 2027
+## Historical Railway cost estimate to 31 January 2027
 
 These are planning figures, not measurements of a deployment. Check current prices before approving anything.
 
@@ -68,11 +141,11 @@ Approval authorizes the specific agreed resources, not unlimited scaling. Two re
 
 Railway references: [Docker Compose migration guide](https://railway.com/guides/docker-compose), [healthchecks](https://docs.railway.com/deployments/healthchecks), [Redis](https://docs.railway.com/databases/redis), [services](https://docs.railway.com/services). Service settings and pricing should be checked again at deployment time.
 
-## Public-link acceptance
+## Public-link acceptance (applicable to any host)
 
 ```sh
-BASE_URL=https://your-app.up.railway.app CLIENTS=50 DURATION_MS=30000 npm run test:load
-BASE_URL=https://your-app.up.railway.app npm run check:live
+BASE_URL=https://krikbuzz-13-202-116-101.sslip.io CLIENTS=50 DURATION_MS=30000 npm run test:load
+BASE_URL=https://krikbuzz-13-202-116-101.sslip.io npm run check:live
 ```
 
 The load script opens 50 real sockets, deliberately disconnects ten of them, reconnects at their saved cursors, and verifies every delivery through a final stored watermark. It reports live delivery latency separately from historical replay. Server/client clocks must be synchronized for absolute network latency measurements. Run it from the evaluator's likely region and record p95/max values. Startup replay latency is included, so begin the test with a current cursor.
@@ -94,15 +167,15 @@ For the optional two-replica check, use a dedicated test database/Redis and `TES
 
 A repository cannot guarantee uptime by itself. The following operational work is required after deployment:
 
-- Keep billing funded and any sleep feature disabled; use `ALWAYS` restart behavior and the healthcheck.
+- Keep billing funded and the active host running; use the configured container restart policy and healthcheck.
 - Configure an uptime monitor at a suitable interval for `/api/health` and `/api/readiness`, plus the `npm run check:live` stale-sequence check on your approved monitoring host. A healthy HTTP process alone does not establish a healthy simulator.
 - Monitor PostgreSQL storage, connections, backup status; Redis availability; application restarts and memory; Gemini error/quota metrics and spend.
-- Set provider and Railway budget alerts. Avoid per-fan commentary generation: it is produced once per ball and shared.
+- Set provider and hosting budget alerts. Avoid per-fan commentary generation: it is produced once per ball and shared.
 - Check the public link daily and after any deploy. Retain a known-good image/commit for rollback.
 - Test a database restore into a separate environment and document the recovery process. Do not delete historical ball data needed for reconnect replay.
 - Make genuine follow-up commits as issues are found. No fabricated multi-day history.
 
-This build does not install a monitoring service, schedule external checks, promise a funded hosting period, or claim a live URL. Those actions require the owner's deployment access, selected monitoring destination, and approved hosting resources.
+The AWS live URL is active as documented above. Continuous monitoring, scheduled external checks, backup recovery and a funded hosting period still require the owner's ongoing operational oversight.
 
 ## Rollback and incidents
 
@@ -140,8 +213,8 @@ Verified GitHub Actions [run 50803656844](https://github.com/navadeep-17/Krikbuz
 
 New local verification: 32 backend tests and four Playwright desktop/mobile scenarios passed during implementation. Browser coverage includes signup/logout, predictions, chat moderation, actual socket closure/replay and offline reload. The new CI includes a 120-second load run, Compose application/Redis fault recovery and browser artifacts. These new CI jobs have not yet been run on GitHub; do not confuse them with the successful previous run.
 
-See [storage analysis](docs/STORAGE.md), [security review](docs/SECURITY.md) and [provider/deployment verification checklist](docs/VERIFICATION.md). Real Gemini integration and Railway rollout remain pending credentials and resource approval.
+See [storage analysis](docs/STORAGE.md), [security review](docs/SECURITY.md) and [provider/deployment verification checklist](docs/VERIFICATION.md). At that milestone, real Gemini integration and Railway rollout remained pending. See the current AWS deployment and TEST_LOG.md for subsequent results.
 
 ## Release preparation update
 
-All jobs in [run 50848073014](https://github.com/navadeep-17/Krikbuzz/actions/runs/50848073014) succeeded, including extended load and Docker Redis/application recovery. This supersedes the pending-CI statement above for commit ac6a237. See [release instructions](docs/RELEASE.md) for genuine Gemini setup, Railway resource/storage estimates, monitoring through January 31, 2027, and remaining manual acceptance. No paid resources have been provisioned.
+All jobs in [run 50848073014](https://github.com/navadeep-17/Krikbuzz/actions/runs/50848073014) succeeded, including extended load and Docker Redis/application recovery. This supersedes the pending-CI statement above for commit ac6a237. See [release instructions](docs/RELEASE.md) for genuine Gemini setup, Railway resource/storage estimates, monitoring through January 31, 2027, and remaining manual acceptance. At that historical Railway milestone, no paid resources had been provisioned.

@@ -10,7 +10,7 @@ A live cricket match centre. A simulated India v Australia T20 runs around the c
 
 The match is simulated and the site says so on the board, in the footer and in every alert. Player names are real; every ball, score and result is generated.
 
-> The app has passed PostgreSQL and Redis checks in CI. See [the test log](TEST_LOG.md) for real Gemini results and [remaining checks](#not-verified-yet) for deployment and device coverage.
+> **Live demo:** https://krikbuzz-13-202-116-101.sslip.io — deployed on AWS EC2 on 27 December 2026. The public HTTPS health check and advancing live score were verified. See [the test log](TEST_LOG.md) and [remaining checks](#not-verified-yet).
 
 ## What it does
 
@@ -54,6 +54,8 @@ Without an AI key, local development uses factual templates and a word-list chat
 | ----- | ---------------------- | ------------------- |
 | Fan   | `fan@krikbuzz.local`   | `CricketFan!2026`   |
 | Admin | `admin@krikbuzz.local` | `CricketAdmin!2026` |
+
+For the hosted demo, open the live link and sign up with a new fan account. The local test credentials above are not enabled on the host. No public admin account is provided.
 
 In production set `ADMIN_EMAIL` and `ADMIN_PASSWORD` (12+ characters) for the first start only. Signing up always creates a fan, whatever role the request asks for.
 
@@ -139,9 +141,9 @@ Implemented and tested locally unless the last column says otherwise.
 ## Not verified yet
 
 - Sustained Gemini quota, cost and reliability under production traffic. The opt-in [Gemini check](docs/RELEASE.md#configure-genuine-gemini-locally) uses a separate local database.
-- A public deployment, its latency and its uptime to 31 January 2027. [DEPLOYMENT.md](DEPLOYMENT.md) has the steps and costs.
+- Sustained public-network latency, full authenticated feature acceptance on the hosted instance, and uptime through 31 January 2027. The initial public deployment is verified; [DEPLOYMENT.md](DEPLOYMENT.md) records its setup and ongoing checks.
 - Push, voice and installation on physical devices. iPhones only allow push after adding the site to the Home Screen.
-- Docker on the development machine (its daemon was not running). CI builds and starts the full stack.
+- Docker on the original development machine (its daemon was not running). CI and the AWS host both built and started the full stack.
 
 Known limits: no email verification or password reset, the session token is in `localStorage`, and full history from `since=0` is a large download by design.
 

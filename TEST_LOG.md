@@ -129,3 +129,14 @@ The initial local run passed 36 of 39 checks. The revised run on the working tre
 - The simulator delivered 10 contiguous balls in each fault experiment. The 10 ms deadline triggered two actual timeouts. The missing-model and exhausted-budget scenarios also preserved delivery.
 - The main provider recorded three timeouts, two invalid responses and zero quota responses. The acceptance run passed despite these transient failures. This run measured in-process events and did not test public WebSocket latency.
 - Local Node suite passed 64 tests with three external infrastructure scenarios skipped. Formatting and whitespace checks passed.
+
+## 27 December 2026 — AWS production smoke verification
+
+Deployed source: `9240a0a635aa6e04013f6189c6ae2d7fa0aaf747`. GitHub Actions [run 52064374638](https://github.com/navadeep-17/Krikbuzz/actions/runs/52064374638) succeeded in all three jobs (backend, browser and Compose smoke).
+
+- Ubuntu ARM64 EC2 host: Docker image built and Compose brought up the app, PostgreSQL and Redis. Local readiness indicated a fresh simulator sequence, available Redis and configured AI.
+- Public HTTPS endpoint: https://krikbuzz-13-202-116-101.sslip.io. The host operator ran `curl -fsS` on the public `/api/health` endpoint and received `{"status":"ok"}`.
+- Independent public browser smoke check: live score moved from 163/3 at 14.0 overs to 165/3 at 14.3 overs without a page reload; the live updates indicator, AI commentary text, scorecard and analysis were visible. This is evidence of the initial deployment, not a complete test of every feature or network latency.
+- Operator ran `python3 scripts/scan-history.py` at the deployed commit: 333 locally reachable Git blobs, zero pattern findings. The untracked `compose.production.yaml` is a host-local networking override. The scan finds known credential patterns, not every possible secret format.
+- Production demo accounts are not seeded. Hosted fan signup/login, prediction scoring, chat moderation, Ask, offline/reconnect, physical-device push/voice and sustained public load have not been independently re-tested as part of this smoke check. The prior CI and real-Gemini results remain separate evidence.
+- The 100-request daily AI cap is an initial quota safeguard, not a guarantee of zero charges or uninterrupted real-AI service. Uptime through 31 January 2027 is an operational target, not a verified outcome.
